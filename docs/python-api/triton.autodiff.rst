@@ -157,8 +157,9 @@ Scheduling TTIR around AD
 Both decorators accept ``pre_ad`` and ``post_ad``. The first schedule sees the
 primal TTIR after Triton's TTIR stage. The second sees the generated derivative
 kernel before Triton chooses GPU layouts. A string runs a registered Enzyme-JAX
-pass pipeline. For example, hoist a shared projection before reverse AD and
-eliminate common subexpressions afterward.
+pass pipeline. Supplying either schedule overrides the default reverse LICM
+and CSE passes. For example, ``autodiff(kernel, pre_ad="")`` runs only the
+required AD passes. To request both optimizations explicitly:
 
 .. code-block:: python
 
