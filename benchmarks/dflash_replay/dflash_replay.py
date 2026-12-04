@@ -26,10 +26,14 @@ def draft_logit(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tens
 # The Enzyme launcher compiles TTIR at runtime. Expose it as one PyTorch operator.
 @custom_op("dflash_mwe::query_vjp", mutates_args=(), device_types="cuda")
 def query_vjp(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, seed: torch.Tensor) -> torch.Tensor:
+    return pullback(q, k, v, seed, autodiff(serve))
+
+
+def pullback(q, k, v, seed, reverse):
     dq = torch.zeros_like(q)
     # Combined reverse writes its primal result and consumes its output seed.
     output = torch.empty_like(q)
-    autodiff(serve)[(1,)](
+    reverse[(1,)](
         Duplicated(q, dq), Const(k.contiguous()), Const(v.contiguous()),
         Duplicated(output, seed.clone()), num_warps=1,
     )

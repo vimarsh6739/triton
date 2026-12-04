@@ -15,7 +15,7 @@ from liger_kernel.ops import swiglu
 from triton.experimental import Const, Duplicated, autodiff
 
 
-def combined_backward(a, b, seed, scale):
+def combined_backward(a, b, seed, scale, reverse=None):
     rows, width = a.shape
     if swiglu._should_tile(width):
         kernel = swiglu._swiglu_forward_kernel_tiled
@@ -26,7 +26,8 @@ def combined_backward(a, b, seed, scale):
         block, warps = swiglu.calculate_settings(width)
         grid = (rows,)
     da, db = torch.zeros_like(a), torch.zeros_like(b)
-    autodiff(kernel)[grid](
+    reverse = autodiff(kernel) if reverse is None else reverse
+    reverse[grid](
         Duplicated(a, da), Duplicated(b, db),
         Duplicated(torch.empty_like(a), seed.clone(memory_format=torch.contiguous_format)),
         Const(a.stride(0)), Const(scale), width, BLOCK_SIZE=block, num_warps=warps,
@@ -38,7 +39,10 @@ class GeneratedSwiGLU(torch.autograd.Function):
     """Reuse Liger's dense forward and dispatch the requested generated backward."""
 
     @staticmethod
-    def forward(ctx, a, b, scale, mode):
+    def forward(ctx, a, b, scale, mode, pipeline=None, opt=None, reverse=None):
+        ctx.reverse = reverse
+        ctx.opt = opt
+        ctx.pipeline = pipeline
         ctx.mode = mode
         return swiglu.LigerSiLUMulFunction.forward(ctx, a, b, scale)
 
@@ -46,15 +50,20 @@ class GeneratedSwiGLU(torch.autograd.Function):
     def backward(ctx, seed):
         a, b = ctx.saved_tensors
         if ctx.mode == "generated":
-            da, db = combined_backward(a, b, seed, ctx.gate_multiplier)
+            da, db = combined_backward(a, b, seed, ctx.gate_multiplier, ctx.reverse)
         else:
             from liger_writeback import backward
-            da, db = backward(a, b, seed, ctx.gate_multiplier, ctx.mode)
-        return da.view_as(seed), db.view_as(seed), None, None
+            da, db = backward(a, b, seed, ctx.gate_multiplier, ctx.mode, ctx.pipeline, ctx.opt)
+        return (da.view_as(seed), db.view_as(seed), None, None, None, None, None)[:len(ctx.needs_input_grad)]
 
 
-def generated_swiglu(mode):
-    return lambda a, b, scale: GeneratedSwiGLU.apply(a, b, scale, mode)
+def generated_swiglu(mode, pipeline=None, opt=None, width=None):
+    reverse = None
+    if mode == "generated" and width is not None:
+        kernel = swiglu._swiglu_forward_kernel_tiled if swiglu._should_tile(width) else swiglu._swiglu_forward_kernel
+        differentiate = pipeline.autodiff if pipeline is not None else autodiff
+        reverse = differentiate(kernel)
+    return lambda a, b, scale: GeneratedSwiGLU.apply(a, b, scale, mode, pipeline, opt, reverse)
 
 
 def evaluate(fn, a, b, seed, scale):
@@ -62,7 +71,7 @@ def evaluate(fn, a, b, seed, scale):
     return (out, *torch.autograd.grad(out, (a, b), seed))
 
 
-def check_mlp(mode="generated", include_mode=False, header=True):
+def check_mlp(mode="generated", include_mode=False, header=True, case=None):
     from liger_kernel.transformers import swiglu as module
 
     torch.manual_seed(173)
@@ -82,8 +91,15 @@ def check_mlp(mode="generated", include_mode=False, header=True):
             return (y, *torch.autograd.grad(y, (features, *net.parameters()), seed.to(y.dtype)))
 
         hand = compute(model, x)
-        with patch.object(module, "_swiglu_dispatch", lambda a, b: generated_swiglu(mode)(a, b, 1.0)):
-            generated = compute(model, x)
+        if case is not None and case.variant == "original":
+            generated = hand
+            us = case.time(lambda: compute(model, x))
+        else:
+            dispatch = generated_swiglu(mode, case.pipeline if case is not None else None, width=config.intermediate_size)
+            with patch.object(module, "_swiglu_dispatch", lambda a, b: dispatch(a, b, 1.0)):
+                generated = compute(model, x)
+                if case is not None:
+                    us = case.time(lambda: compute(model, x))
         with patch.object(module, "_swiglu_dispatch", lambda a, b: torch.nn.functional.silu(a) * b):
             reference = compute(copy.deepcopy(model).double(), x.detach().double().requires_grad_())
         names = ["out", "dx", *dict(model.named_parameters())]
@@ -95,15 +111,21 @@ def check_mlp(mode="generated", include_mode=False, header=True):
                              ((new.double() - ref).norm() / ref.norm()).item()])
 
 
-def run(rows, cols, dtype, scale, repeats, modes=(), random_seed=173):
+        if case is not None:
+            case.record(f'Liger MLP {dtype}', 'output + input and parameter gradients',
+                        'Liger' if case.variant == 'original' else mode, us)
+
+
+def run(rows, cols, dtype, scale, repeats, modes=(), random_seed=173, methods=None, pipeline=None, opt=None):
     torch.manual_seed(random_seed)
     shape = (rows, cols)
     a, b, seed = [torch.randn(shape, device="cuda").to(dtype) for _ in range(3)]
     a64 = a.double().requires_grad_()
     b64 = b.double().requires_grad_()
     reference = evaluate(lambda x, y, s: torch.nn.functional.silu(s * x) * y, a64, b64, seed.double(), scale)
-    impls = {"liger": swiglu.LigerSiLUMulFunction.apply, "generated": generated_swiglu("generated")}
-    impls.update({mode: generated_swiglu(mode) for mode in modes})
+    methods = methods or ("liger", "generated", *modes)
+    impls = {mode: swiglu.LigerSiLUMulFunction.apply if mode == "liger" else generated_swiglu(mode, pipeline, opt, width=cols)
+             for mode in methods}
     errors, outputs, graphs, inputs = {}, {}, {}, {}
     atol, rtol = {torch.float32: (1e-4, 1e-4), torch.float16: (.05, .05), torch.bfloat16: (.1, .05)}[dtype]
     for name, fn in impls.items():
@@ -114,8 +136,9 @@ def run(rows, cols, dtype, scale, repeats, modes=(), random_seed=173):
         for value, expected in zip(values, reference):
             torch.testing.assert_close(value.double(), expected, atol=atol, rtol=rtol)
         errors[name] = [((v.double() - r).norm() / r.norm()).item() for v, r in zip(values, reference)]
-    for generated, hand in zip(outputs["generated"], outputs["liger"]):
-        torch.testing.assert_close(generated, hand, atol=atol, rtol=rtol)
+    if "generated" in outputs and "liger" in outputs:
+        for generated, hand in zip(outputs["generated"], outputs["liger"]):
+            torch.testing.assert_close(generated, hand, atol=atol, rtol=rtol)
 
     # Both replays start with identical restored inputs. Enqueue restorations
     # before the timing events. Keep all graph outputs alive for every replay.

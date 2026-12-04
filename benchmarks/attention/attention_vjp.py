@@ -86,7 +86,8 @@ def unroll_schedule(n):
     return ad.TTIRTransform(text.replace("@KEY_TILES@", str(triton.cdiv(n, 32))))
 
 
-def launch(case, tensors, out, gradients, seed, causal, keep_temps=False, stats=None):
+def launch(case, tensors, out, gradients, seed, causal, keep_temps=False, stats=None, *,
+           differentiate=ad.autodiff, schedule_for=unroll_schedule):
     b, h, n, d = tensors[0].shape
     active = [ad.Duplicated(x, dx) for x, dx in zip(tensors, gradients)]
     if case.startswith("tutorial"):
@@ -102,24 +103,24 @@ def launch(case, tensors, out, gradients, seed, causal, keep_temps=False, stats=
                 # diagonal loop each contain zero or two 32-key iterations.
                 if not causal or n not in (64, 128):
                     raise ValueError("query-block experiment uses causal attention at length 64 or 128")
-                kernel = ad.autodiff(attention, keep_temps=keep_temps, pre_ad=unroll_schedule(64))
+                kernel = differentiate(attention, keep_temps=keep_temps, pre_ad=schedule_for(64))
                 return [kernel[(1, b * h, 1)](*args, **kwargs, QUERY_BLOCK=i) for i in range(n // 64)]
-            schedule = {"pre_ad": unroll_schedule(n)} if case == "tutorial-pre-ad" else {}
-            return ad.autodiff(attention, keep_temps=keep_temps, **schedule)[(n // 64, b * h, 1)](*args, **kwargs)
+            schedule = {"pre_ad": schedule_for(n)} if case == "tutorial-pre-ad" else {}
+            return differentiate(attention, keep_temps=keep_temps, **schedule)[(n // 64, b * h, 1)](*args, **kwargs)
         kernel = importlib.import_module("06-fused-attention")._attn_fwd
         args = (ad.Const(d**-0.5), ad.Duplicated(m, dm), ad.Const(b), ad.Const(h), *active,
                 ad.Duplicated(out, seed))
-        return ad.autodiff(kernel, keep_temps=keep_temps)[(n // 64, b * h, 1)](
+        return differentiate(kernel, keep_temps=keep_temps)[(n // 64, b * h, 1)](
             *args, N_CTX=n, HEAD_DIM=d, BLOCK_M=64, BLOCK_N=32, FP8_OUTPUT=False,
             STAGE=3 if causal else 1, warp_specialize=False, IS_HOPPER=False, num_warps=4, num_stages=2)
     if case.startswith("stream"):
         schedule = {}
         if case in ("stream-pre-ad", "stream-post-ad"):
-            schedule["pre_ad" if case == "stream-pre-ad" else "post_ad"] = unroll_schedule(n)
-        return ad.autodiff(attention_stream, keep_temps=keep_temps, **schedule)[(triton.cdiv(n, 16), b * h)](
+            schedule["pre_ad" if case == "stream-pre-ad" else "post_ad"] = schedule_for(n)
+        return differentiate(attention_stream, keep_temps=keep_temps, **schedule)[(triton.cdiv(n, 16), b * h)](
             *active, ad.Duplicated(out, seed), N=n, D=d, M=16, S=32, CAUSAL=causal,
             UNROLL=case == "stream-unrolled", num_warps=4)
-    return ad.autodiff(attention_tile)[(triton.cdiv(n, 16), b * h)](
+    return differentiate(attention_tile)[(triton.cdiv(n, 16), b * h)](
         *active, ad.Duplicated(out, seed), N=n, D=d, M=16, S=max(16, triton.next_power_of_2(n)),
         CAUSAL=causal, num_warps=4)
 

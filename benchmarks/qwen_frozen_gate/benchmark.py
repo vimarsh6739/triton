@@ -128,7 +128,7 @@ def errors(values, ref):
     return errors
 
 
-if __name__ == '__main__':
+def main(argv=None, method=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--ttir', type=Path, required=True)
     p.add_argument('--rows', type=int, nargs='+', default=[127, 6304, 32768, 65536])
@@ -136,9 +136,9 @@ if __name__ == '__main__':
     p.add_argument('--replays', type=int, default=8)
     p.add_argument('--output', type=Path, required=True)
     p.add_argument('--seed', type=int, default=1023)
-    args = p.parse_args()
+    args = p.parse_args(argv)
     torch.manual_seed(args.seed)
-    compiled = triton.compile(str(args.ttir), options=dict(num_warps=4))
+    compiled = None if method == 'stock' else triton.compile(str(args.ttir), options=dict(num_warps=4))
     with args.output.open('w') as f:
         writer = csv.writer(f, lineterminator='\n')
         writer.writerow(('rows', 'mode', 'method', 'error_y', 'error_dx', 'error_dg', 'rep', 'us'))
@@ -150,6 +150,8 @@ if __name__ == '__main__':
             ref = reference(x, g, w, dy)
             for mode in ('backward', 'forward+backward'):
                 fns = functions(x, g, w, dy, compiled, mode == 'forward+backward')
+                if method is not None:
+                    fns = {method: fns[method]}
                 before = dy.clone()
                 for fn in fns.values():
                     errors(fn(), ref)
@@ -160,3 +162,7 @@ if __name__ == '__main__':
                     writer.writerows((rows, mode, k, *err, i, t) for i, t in enumerate(samples))
                 assert torch.equal(before, dy)
                 f.flush()
+
+
+if __name__ == '__main__':
+    main()

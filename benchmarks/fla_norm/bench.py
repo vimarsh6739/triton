@@ -16,7 +16,8 @@ EPS = 1e-6
 DTYPE = {torch.bfloat16: 'bf16', torch.float16: 'fp16', torch.float32: 'fp32'}
 
 
-def run(method, xs, seeds, bt, warps, opt):
+def run(method, xs, seeds, bt, warps, opt, pipeline=None):
+    differentiate = pipeline.autodiff if pipeline is not None else autodiff
     q, k = xs
     rows, width = q.numel() // q.shape[-1], q.shape[-1]
     bd = triton.next_power_of_2(width)
@@ -33,10 +34,10 @@ def run(method, xs, seeds, bt, warps, opt):
                 r = torch.empty(rows, device=q.device, dtype=torch.float32)
                 args = (Duplicated(x, dx), Duplicated(y, seed.clone()), Const(r), Const(EPS))
                 if width <= 512:
-                    autodiff(fla_forward)[(triton.cdiv(rows, bt),)](
+                    differentiate(fla_forward)[(triton.cdiv(rows, bt),)](
                         *args, Const(rows), D=width, BD=bd, BT=bt, num_warps=warps)
                 else:
-                    autodiff(l2norm_fwd_kernel_row.fn)[(rows,)](*args, Const(width), BD=bd, num_warps=warps)
+                    differentiate(l2norm_fwd_kernel_row.fn)[(rows,)](*args, Const(width), BD=bd, num_warps=warps)
                 grads.append(dx)
     else:
         ys, rs = normalize_pair(q, k, EPS, bt, warps)
@@ -45,7 +46,7 @@ def run(method, xs, seeds, bt, warps, opt):
         if method == 'paired-fla':
             paired_backward[grid](*ys, *rs, *seeds, *grads, EPS, rows, width, bd, bt, num_warps=warps)
         elif method in ('paired-ad', 'paired-ad-finite', 'paired-ad-fold'):
-            kernel = saved_pullback(rows, width, DTYPE[q.dtype], bt, warps, opt, method != 'paired-ad', method == 'paired-ad-fold')
+            kernel = saved_pullback(rows, width, DTYPE[q.dtype], bt, warps, opt, method != 'paired-ad', method == 'paired-ad-fold', pipeline)
             kernel[(grid[0], 2, 1)](*ys, *rs, *seeds, *grads)
         else:
             raise ValueError(method)
