@@ -60,7 +60,7 @@ def hand_jvp(Q, DQ, K, DK, V, DV, G, DG, Beta, DBeta, O, DO,
         tl.store(DO + row * WIDTH + iv, tl.sum(tangent * q[:, None] + state * dq[:, None], 0))
 
 
-def recurrent_jvp(inputs, directions, hand=False):
+def recurrent_jvp(inputs, directions, hand=False, *, tile=8, warps=1):
     q, _, v, _, _ = inputs
     batch, length, heads, width = q.shape
     count = directions[0].shape[0]
@@ -71,9 +71,8 @@ def recurrent_jvp(inputs, directions, hand=False):
             raise ValueError("inputs and directions must be contiguous with matching batch, time and head dimensions")
     value = v.new_empty(v.shape)
     result = v.new_empty((count, *v.shape))
-    tile = 8
     grid = (triton.cdiv(width, tile) * batch * heads,)
-    options = dict(T=length, H=heads, WIDTH=width, TILE=tile, SCALE=width**-0.5, num_warps=1, num_stages=3)
+    options = dict(T=length, H=heads, WIDTH=width, TILE=tile, SCALE=width**-0.5, num_warps=warps, num_stages=3)
     for i in range(count):
         pairs = list(zip(inputs, (d[i] for d in directions))) + [(value, result[i])]
         if hand:
