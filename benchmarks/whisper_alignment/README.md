@@ -2,6 +2,23 @@
 
 Kdenlive lets an editor select words in a transcript and insert that passage into the video timeline. Its native Whisper backend requests a start and end time for every word. This example runs that Whisper feature on CUDA. [Kdenlive manual](https://docs.kdenlive.org/en/effects_and_filters/speech_to_text.html#creating-clips-using-speech-recognition) · [Kdenlive's Whisper call](https://github.com/KDE/kdenlive/blob/73f290d57a9ec01d5b6513f644f631d9eac4923a/data/scripts/whisper/whispertotext.py#L69-L84)
 
+## Hugging Face word timestamps
+
+Transformers exposes this feature as `asr(audio, return_timestamps="word")`. The Insanely Fast Whisper CLI uses that call for its `--timestamp word` option. Replicate also exposes word timestamps in a hosted transcription API. The benchmark here runs the released Hugging Face pipeline locally with `openai/whisper-tiny.en`. [CLI call](https://github.com/Vaibhavs10/insanely-fast-whisper/blob/0fed9a41fe8a929698ee35aa2030793e649f21bc/src/insanely_fast_whisper/cli.py#L130-L165) · [Hosted API schema](https://replicate.com/vaibhavs10/incredibly-fast-whisper/api/schema)
+
+**Review the tied comparison in `perturbed_min()`.** Transformers v5.24.1 chooses diagonal or up only for a unique lowest predecessor and otherwise chooses left. For local costs `[[0, 0], [1, 0]]`, the final predecessor costs are diagonal 0, up 0 and left 1. The released function chooses left. The generated pullback records that branch, including on ties where a mathematical derivative can be undefined. [Released DTW](https://github.com/huggingface/transformers/blob/e68083bdf4035ba6d75976a3b7ce15c98a61f278/src/transformers/models/whisper/generation_whisper.py#L65-L119) · [Triton helper](compact.py)
+
+All four implementations receive the same NumPy float64 input. Transformers copies it from the GPU, and each compact GPU version includes the return transfer to CUDA and the transfer of its direction bytes back to the CPU. The CPU control uses Numba with an explicit float32 distance table and the same strict recurrence. Each method rounds after adding the float64 input cost to a predecessor. [Call site](https://github.com/huggingface/transformers/blob/e68083bdf4035ba6d75976a3b7ce15c98a61f278/src/transformers/models/whisper/generation_whisper.py#L339-L375) · [Timing and precision checks](time_hf.py)
+
+| Median for nine recordings, RTX 5090, float32 tiny.en | Transformers 5.24.1 | CPU Numba | Compact TTIR AD | Compact handwritten |
+| --- | ---: | ---: | ---: | ---: |
+| DTW, CPU NumPy input to ordered CPU path | 116.555 ms | 1.586 ms | 2.111 ms | 2.121 ms |
+| Complete ASR pipeline, FLAC filenames to timestamped words | 2,760.284 ms | 2,645.694 ms | 2,640.960 ms | 2,638.243 ms |
+
+Compact AD cut full transcription time by **4.3%** against the release. It finished ahead in all 16 paired rounds and matched the text and every start and end for all 219 words. All arms also agreed on the 10 ordered paths and 41 tie, rounding and boundary fixtures. Compiling the strict loop on the CPU was faster for isolated DTW across the corpus. The three compiled alternatives had overlapping full-pipeline timings. On the longest recording, which spans two windows, the compact GPU aligned them in 0.910 ms and Numba took 0.968 ms. [Per-recording wall times](rtx5090-hf.csv)
+
+We measured 40 DTW rounds and 16 complete transcription rounds. Each round sums the nine individual calls, shuffles file order and balances method order. The full measurement includes ffmpeg, feature extraction, autoregressive text generation, DTW and word grouping. We loaded and warmed the model before timing. A direct `njit` of the release's `float32_ones * np.inf` creates a float64 table in this environment and can change an alignment. The comparator explicitly requests float32 storage.
+
 ## Save the winning direction with a gradient
 
 **Review `perturbed_min()` first.** Give the three routes into a cell the costs `diagonal`, `up + shift` and `left + 2 * shift`. At zero shift, the value is Whisper's usual minimum. Its derivative with respect to shift identifies the winning route with a 0, 1 or 2. For tied finite costs the generated pullback follows Whisper CUDA's diagonal, up, left priority. [Compact kernel](compact.py)
@@ -78,4 +95,12 @@ OMP_NUM_THREADS=4 NUMBA_NUM_THREADS=4 python time_word_timestamps.py \
 OMP_NUM_THREADS=4 NUMBA_NUM_THREADS=4 python time_compact.py \
   /tmp/whisper-reference/tests/jfk.flac /tmp/whisper-librispeech/*.flac --check-ties \
   --full-rounds 18 --stage-rounds 42 --alignment-rounds 60 --output compact.csv
+```
+
+The Hugging Face driver uses the same FLAC files and a pinned Transformers checkpoint.
+
+```sh
+python -m pip install 'transformers==5.24.1' numba
+OMP_NUM_THREADS=4 NUMBA_NUM_THREADS=4 python time_hf.py \
+  /tmp/whisper-reference/tests/jfk.flac /tmp/whisper-librispeech/*.flac --output hf.csv
 ```
