@@ -4,19 +4,20 @@ import argparse
 import csv
 from pathlib import Path
 import random
+import sys
 
 import torch
 from liger_kernel.ops.group_norm import LigerGroupNormFunction
 
-import generated
-import manual
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from code_comparison.groupnorm import generated, manual
 
 
 def liger(x, w, b, groups, eps):
     return LigerGroupNormFunction.apply(x, w, b, len(w), groups, eps)
 
 
-def run(shape, k, dtype, seed_id, repeats, samples, errors):
+def run(shape, k, dtype, seed_id, repeats, samples, errors, implementations=None):
     _, channels, _ = shape
     groups, eps = channels // k, 1e-6
     torch.manual_seed(seed_id)
@@ -27,7 +28,8 @@ def run(shape, k, dtype, seed_id, repeats, samples, errors):
     reference_inputs = tuple(t.detach().double().requires_grad_() for t in tensors)
     output = torch.nn.functional.group_norm(reference_inputs[0], groups, *reference_inputs[1:], eps=eps)
     reference = (output.detach(), *torch.autograd.grad(output, reference_inputs, seed.double()))
-    implementations = {"handwritten": manual.groupnorm, "generated": generated.groupnorm, "liger": liger}
+    if implementations is None:
+        implementations = {"handwritten": manual.groupnorm, "generated": generated.groupnorm, "liger": liger}
     held, graphs = {}, {}
     common = (seed_id, *shape, k, str(dtype).removeprefix("torch."))
 

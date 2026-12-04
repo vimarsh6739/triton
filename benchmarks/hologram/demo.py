@@ -55,9 +55,10 @@ def fresnel_axis(samples, depth_mm):
     return ((cos_hi - cos_lo) + 1j * (sin_hi - sin_lo)) / np.sqrt(2)
 
 
-def design(patterns):
+def design(patterns, phase_gradient=None):
     import torch
-    from propagate import phase_gradient
+    if phase_gradient is None:
+        from propagate import phase_gradient
 
     # Four samples across each target pixel. Each transfer row maps the mask to
     # one screen point. Separable Fresnel propagation gives us these rows exactly
@@ -95,12 +96,12 @@ def scan(pixels):
     return code.text if code is not None and code.valid else None
 
 
-def main():
+def main(argv=None, phase_gradient=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("hologram-result"))
     parser.add_argument("--mask", type=Path, help="replay a saved phase.npy on the CPU")
     parser.add_argument("--message", default=DEFAULT_MESSAGE, help="message for a version 1-M QR code")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
         patterns = targets(args.message)
     except qrcode.exceptions.DataOverflowError:
@@ -111,7 +112,7 @@ def main():
         if phase.shape != (SIDE, SIDE):
             parser.error(f"expected a {SIDE} × {SIDE} mask")
     else:
-        phase = design(patterns)
+        phase = design(patterns, phase_gradient)
         np.save(args.output / "phase.npy", phase)
 
     # Six evaluation samples per target pixel, all between the training samples.

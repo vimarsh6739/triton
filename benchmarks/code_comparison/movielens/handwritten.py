@@ -1,7 +1,7 @@
 import triton
 import triton.language as tl
 
-from shared import launch, squared_loss
+from .shared import launch, squared_loss
 
 
 @triton.jit

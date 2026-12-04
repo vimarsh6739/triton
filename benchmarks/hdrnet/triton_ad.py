@@ -50,7 +50,8 @@ def _slice(Grid, Guide, Image, Output, H: tl.constexpr, W: tl.constexpr,
 
 class _Bilateral(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, grid, guide, image):
+    def forward(ctx, grid, guide, image, reverse):
+        ctx.reverse = reverse
         n, gh, gw, depth, cout, cin = grid.shape
         _, h, w = guide.shape
         if (cout, cin) != (3, 4) or guide.shape != (n, h, w) or image.shape != (n, h, w, 3):
@@ -76,11 +77,12 @@ class _Bilateral(torch.autograd.Function):
         dg, dh = torch.zeros_like(grid), torch.zeros_like(guide)
         di = torch.zeros_like(image) if ctx.needs_input_grad[2] else None
         scratch = torch.empty_like(image)
-        autodiff(_slice)[ctx.launch](Duplicated(grid, dg), Duplicated(guide, dh),
+        ctx.reverse[ctx.launch](Duplicated(grid, dg), Duplicated(guide, dh),
                                     Const(image) if di is None else Duplicated(image, di),
                                     Duplicated(scratch, dy.contiguous().clone()),
                                     **ctx.options)
-        return dg, dh, di
+        return dg, dh, di, None
 
 
-slice_apply = _Bilateral.apply
+def slice_apply(grid, guide, image, reverse=autodiff(_slice)):
+    return _Bilateral.apply(grid, guide, image, reverse)

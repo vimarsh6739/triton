@@ -32,7 +32,7 @@ def closure_phase_loss(image, real, imag, measured_cos, measured_sin, sigma, los
 _reverse = autodiff(closure_phase_loss, mode="ReverseModeCombined")
 
 
-def value_grad(image, matrices, observed_deg, sigma_deg):
+def value_grad(image, matrices, observed_deg, sigma_deg, reverse=_reverse):
     """Return eht-imaging's mean closure-phase chi-squared and its FP64 image gradient."""
     image = np.asarray(image, dtype=np.float64)
     matrices = np.asarray(matrices, dtype=np.complex128)
@@ -51,7 +51,7 @@ def value_grad(image, matrices, observed_deg, sigma_deg):
     grad = torch.zeros_like(pixels)
     errors = pixels.new_empty(observed.size)
     seed = torch.full_like(errors, 1.0 / observed.size)
-    _reverse[(observed.size,)](
+    reverse[(observed.size,)](
         Duplicated(pixels, grad), Const(device(matrices.real)), Const(device(matrices.imag)),
         Const(device(np.cos(observed))), Const(device(np.sin(observed))), Const(device(sigma)),
         Duplicated(errors, seed), TRIANGLES=observed.size, PIXELS=image.size, BLOCK=triton.next_power_of_2(image.size),

@@ -47,14 +47,14 @@ def crescent(angle):
     return image.ravel(), tangent.ravel()
 
 
-def compare(path, plot):
+def compare(path, plot, value_and_grad=value_grad):
     matrices, phase, sigma, holdout = observations(path)
     train = matrices[:, ~holdout], phase[~holdout], sigma[~holdout]
     test = matrices[:, holdout], phase[holdout], sigma[holdout]
 
     def train_loss(angles):
         image, tangent = crescent(angles[0])
-        loss, image_grad = value_grad(image, *train)
+        loss, image_grad = value_and_grad(image, *train)
         return loss, np.array([image_grad @ tangent])
 
     starts = (0, np.pi / 2, np.pi, 3 * np.pi / 2)
@@ -70,7 +70,7 @@ def compare(path, plot):
     # Score the two models with the unmodified upstream objective on the missing telescope.
     score = imager_utils.chisq_cphase(image, *test)
     flipped_score = imager_utils.chisq_cphase(rotated, *test)
-    value, grad = value_grad(image, matrices, phase, sigma)
+    value, grad = value_and_grad(image, matrices, phase, sigma)
     reference = imager_utils.chisqgrad_cphase(image, matrices, phase, sigma)
     np.testing.assert_allclose(value, imager_utils.chisq_cphase(image, matrices, phase, sigma), rtol=1e-10)
     np.testing.assert_allclose(grad, reference, rtol=1e-9, atol=2e-8)
