@@ -1,0 +1,48 @@
+{
+  "dataset": "No Robots",
+  "quality_failures": [
+    [
+      "stock-repeat",
+      "update",
+      0.02909794100084941
+    ],
+    [
+      "ad",
+      "update",
+      0.030641513934055318
+    ],
+    [
+      "hand",
+      "update",
+      0.03076460649047684
+    ],
+    [
+      "stock-frozen",
+      "update",
+      0.03514472352142832
+    ]
+  ],
+  "model": "Qwen/Qwen3.5-0.8B",
+  "model_sha": "2fc06364715b967f1860aea9cf38778875588b17",
+  "batch": [
+    1,
+    2274
+  ],
+  "supervised_tokens": 1165,
+  "warmup_shape": [
+    1,
+    2082
+  ],
+  "seed": 804,
+  "native_gates": 18,
+  "adapter_tensors": 372,
+  "trainable_parameters": 5411328,
+  "device": "NVIDIA GeForce RTX 5090",
+  "torch_version": "2.12.0a0+git0d62256",
+  "median_wall_ms": {
+    "stock": 329.7657968942076,
+    "stock-frozen": 329.5810262206942,
+    "hand": 329.6170090325177,
+    "ad": 329.5758089516312
+  }
+}
