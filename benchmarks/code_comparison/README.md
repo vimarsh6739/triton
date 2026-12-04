@@ -5,7 +5,10 @@ Make a Gradient Halide-style figure for three operators. Each example times the 
 Use CUDA PyTorch, Triton with forward and reverse AD, its matching Enzyme-JAX extension, and Matplotlib. GroupNorm uses Liger's published implementation as a third control. Run from this folder.
 
 ```sh
-python -m pip install 'liger-kernel @ git+https://github.com/linkedin/Liger-Kernel.git@cc29eda82744aece335c1ca4bd3ace5c9d768048'
+git clone https://github.com/linkedin/Liger-Kernel /tmp/liger-groupnorm
+git -C /tmp/liger-groupnorm checkout cc29eda82744aece335c1ca4bd3ace5c9d768048
+python -m pip install --no-deps -e /tmp/liger-groupnorm
+export PYTHONPATH="/tmp/liger-groupnorm/src${PYTHONPATH:+:$PYTHONPATH}"
 curl -fLsS https://files.grouplens.org/datasets/movielens/ml-100k.zip -o /tmp/ml-100k.zip
 run=/tmp/triton-code-comparison
 python -m adamw.bench --output "$run/adamw"
