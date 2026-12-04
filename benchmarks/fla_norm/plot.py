@@ -36,7 +36,7 @@ def main():
     ax.axhline(1, color='gray', linestyle='--', label='Upstream FLA')
     ax.set_xticks(range(len(cases)), cases)
     ax.set_ylabel('Time divided by upstream time')
-    ax.set_title('Q and K normalization, forward and backward on RTX 5090')
+    ax.set_title('Q and K normalization, forward and backward')
     ax.legend(fontsize=8, ncol=2)
     fig.savefig(args.output, dpi=160)
 
