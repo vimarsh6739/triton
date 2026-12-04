@@ -1,5 +1,6 @@
-"""Plot warmed GPU operator and host-to-SGD times from the checked-in samples."""
+"""Plot warmed GPU operator and host-to-SGD times from a benchmark output directory."""
 
+import argparse
 import csv
 from pathlib import Path
 from statistics import median
@@ -8,13 +9,16 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 
-def load(name):
-    with (Path(__file__).parent / "results" / name).open() as file:
+def load(directory, name):
+    with (directory / name).open() as file:
         return list(csv.DictReader(file))
 
 
 if __name__ == "__main__":
-    operator, steps = load("timings.csv"), load("model-steps.csv")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("results", type=Path)
+    args = parser.parse_args()
+    operator, steps = load(args.results, "timings.csv"), load(args.results, "model-steps.csv")
     fig, axes = plt.subplots(1, 2, figsize=(9.2, 3.5), layout="constrained")
     methods = (
         ("published_torch", "PyTorch complex"),
@@ -50,4 +54,4 @@ if __name__ == "__main__":
         ylabel="Single-image SGD step (ms)",
         title="12-block ImageNet RoPE-ViT-S",
     )
-    fig.savefig(Path(__file__).parent / "results" / "timings.png", dpi=170)
+    fig.savefig(args.results / "timings.png", dpi=170)

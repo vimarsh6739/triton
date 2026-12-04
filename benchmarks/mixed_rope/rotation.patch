@@ -1,0 +1,13 @@
+diff --git a/models/vit_rope.py b/models/vit_rope.py
+index 951e3d9..1f4491c 100644
+--- a/models/vit_rope.py
++++ b/models/vit_rope.py
+@@ -95,2 +95,7 @@ class RoPEAttention(Attention):
+-        q[:, :, 1:], k[:, :, 1:] = apply_rotary_emb(q[:, :, 1:], k[:, :, 1:], freqs_cis=freqs_cis)
++        if getattr(self, "rotate_patches", None) is None:
++            rq, rk = apply_rotary_emb(q[:, :, 1:], k[:, :, 1:], freqs_cis=freqs_cis)
++        else:
++            rq, rk = self.rotate_patches(qkv, freqs_cis)
++        q = torch.cat((q[:, :, :1], rq), dim=2)
++        k = torch.cat((k[:, :, :1], rk), dim=2)
+         attn = (q * self.scale) @ k.transpose(-2, -1)
