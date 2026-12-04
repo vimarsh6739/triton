@@ -19,17 +19,17 @@ def main():
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     series = load(args.results, "interpolation.csv")
-    scores = load(args.results, "scores.csv")
+    slopes = load(args.results, "method_slopes.csv")
     times = load(args.results, "timings.csv")
     fig, (response, runtime) = plt.subplots(1, 2, figsize=(8.5, 3.4), layout="constrained")
 
     for answer, color in ((" Rome", "#215589"), (" Madrid", "#ba5730")):
         rows = [r for r in series if r["source"] == "Italy" and r["answer"] == answer]
-        record = next(r for r in scores if r["source"] == "Italy" and r["answer"] == answer)
+        record = next(r for r in slopes if r["source"] == "Italy" and r["answer"] == answer and r["method"] == "native")
         positions = [float(r["fraction"]) for r in rows]
         values = [float(r["logit"]) for r in rows]
         response.plot(positions, values, "o-", color=color, label=answer.strip())
-        response.plot([0, .25], [values[0], values[0] + .25 * float(record["native_local_slope"])],
+        response.plot([0, .25], [values[0], values[0] + .25 * float(record["local_slope"])],
                       "--", color=color, label="Native JVP at Italy" if answer == " Madrid" else None)
     response.set_xlabel("Fraction of Italy → Spain embedding edit")
     response.set_ylabel("Next-token logit")
