@@ -1,5 +1,7 @@
 # HDRNet bilateral slicing in PyTorch, CUDA and Triton AD
 
+The full-model benchmarks train HDRNet on low-light images or expert photo retouches and time the optimizer updates and evaluation. [LoL training](training/README.md#mini-batch-training-at-the-original-resolution) · [FiveK retouching](training/fivek/README.md)
+
 A trained HDRNet predicts a small grid of 3 × 4 color transforms and a guide value for each image pixel. The slice interpolates eight grid cells, applies the resulting transform to the pixel’s RGB, and produces a new photograph. The operator exposes derivatives with respect to the grid, the guide and the original RGB. Fine-tuning the model on fixed photographs uses the grid and guide derivatives. This is the operation used in the Gradient Halide code-comparison figure. We ran it on the authors’ photograph with the grid and guide from their pretrained Local Laplacian model. [Gharbi et al., SIGGRAPH 2017](https://groups.csail.mit.edu/graphics/hdrnet/) · [Li et al., SIGGRAPH 2018](https://people.csail.mit.edu/tzumao/gradient_halide/) · [Original figure](https://people.csail.mit.edu/tzumao/gradient_halide/code_comparison.jpg)
 
 ![Source and GPU time for the trained HDRNet bilateral operator](results/bilateral.png)

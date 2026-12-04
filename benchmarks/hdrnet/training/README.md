@@ -21,7 +21,7 @@ The generated first-step concatenated parameter gradient differed from eager PyT
 
 ## Reproduce the two fits
 
-Run these commands from `benchmark/bilateral`. Fetch the published model, photograph and TensorFlow environment as described in the checkpoint instructions. The CUDA environment needs PyTorch, Pillow, the reverse-enabled Triton frontend at `03bead828c`, its matching Enzyme-JAX binding and nvcc. The recorded builds use CUDA 12.9, `TORCH_CUDA_ARCH_LIST=12.0` and `TORCHINDUCTOR_COMPILE_THREADS=1`. [Checkpoint download](../pretrained/README.md) · [Bilateral operators and CUDA schedule](../README.md)
+Run these commands from `benchmarks/hdrnet`. Fetch the published model, photograph and TensorFlow environment as described in the checkpoint instructions. The CUDA environment needs PyTorch, Pillow, the reverse-enabled Triton frontend at `03bead828c`, its matching Enzyme-JAX binding and nvcc. The recorded builds use CUDA 12.9, `TORCH_CUDA_ARCH_LIST=12.0` and `TORCHINDUCTOR_COMPILE_THREADS=1`. [Checkpoint download](../pretrained/README.md) · [Bilateral operators and CUDA schedule](../README.md)
 
 ```sh
 curl -fL https://huggingface.co/datasets/geekyrakshit/LoL-Dataset/resolve/bdef22d0f5803da8775114496a6689333265e157/lol_dataset.zip -o /tmp/lol.zip
@@ -45,7 +45,7 @@ Across seven paired runs, the median time from the first host-to-device transfer
 
 Each round restores the common checkpoint and starts a fresh Adam optimizer with learning rate 0.0001. The timed job includes normalization and transfers from pinned host memory, the complete learned predictor and guide, the bilateral transform, loss, backward, 485 optimizer updates, and final evaluation. PNG decoding and low-resolution input preparation took 4.98 s once before the runs. Compilation and that common input preparation are outside the paired timings. As in the single-photo comparison, the learned guide runs in native PyTorch for all methods.
 
-After preparing the checkpoint and LoL archive above, run this from `benchmark/bilateral` in the same environment as `training.fit`.
+After preparing the checkpoint and LoL archive above, run this from `benchmarks/hdrnet` in the same environment as `training.fit`.
 
 ```sh
 python -m training.lol_epoch /tmp/lol.npz /tmp/lol_dataset.zip /tmp/lol-epoch.csv
@@ -73,7 +73,7 @@ PyTorch compiles the coefficient CNN, native grid sampler and loss together. The
 
 The unprocessed low-light test images score 7.773328 dB and the pretrained network scores 7.831739 dB. The largest within-round difference in final test PSNR across implementations was 0.0000026 dB. We checked RGB, loss, all 29 parameter gradients and the first Adam change against eager PyTorch on a full batch and a tail at each batch size. The generated concatenated first gradient agreed within 1.0 × 10⁻⁷ relative L2. Across the 42 complete runs, the largest relative L2 difference in final parameter change against the compiled control was 1.63 × 10⁻⁴, and the worst relative difference in training MSE at any update was 3.0 × 10⁻⁶. [Per-parameter gradient and first-update checks](results/lol-batches/first-step.csv)
 
-From `benchmark/bilateral`, use the checkpoint, LoL archive and software versions above. The recorded run used four host threads. The figure requires Matplotlib and cloc 2.10.
+From `benchmarks/hdrnet`, use the checkpoint, LoL archive and software versions above. The recorded run used four host threads. The figure requires Matplotlib and cloc 2.10.
 
 ```sh
 OMP_NUM_THREADS=4 python -m training.lol_batches /tmp/lol.npz /tmp/lol.zip /tmp/lol-batches --rounds 7
