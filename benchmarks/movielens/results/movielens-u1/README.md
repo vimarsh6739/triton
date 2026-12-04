@@ -13,7 +13,7 @@ This is effectively a tie. These are medians of 36 complete fits per method, usi
 The fitted models had test RMSE of 1.0572, 1.0502 and 1.0450 on the 20,000 held-out ratings, using the same permutation for each method at each seed. Within each round the largest difference in test RMSE was below 6e-9. The harness checks the AD gradient against FP64 and compares the first optimizer update for all three tables. The framework control uses Inductor to compile the gradient of the scalar minibatch loss. Every implementation uses the same fused AdamW.
 
 ```sh
-python benchmark/time_movielens_fit.py /tmp/ml-100k.zip --rounds 12 --output full-fit.csv
+python benchmarks/movielens/time_movielens_fit.py /tmp/ml-100k.zip --rounds 12 --output full-fit.csv
 ```
 
 The experiment used PyTorch 2.12.0a0+git0d62256 and the reverse-enabled Triton 3.9 frontend at d3004dd29a, with CUDA 12.9 ptxas. [Paired timings and RMSE](full-fit.csv) · [GroupLens dataset](https://grouplens.org/datasets/movielens/100k/) · [Sparse CP objective](https://www.sandia.gov/app/uploads/sites/143/2021/10/daniel-dunlavy-2011-AcDuKoMo11.pdf)
@@ -35,8 +35,8 @@ Use the one-warp Enzyme/Triton build and GPU configuration in the [sparse CP ben
 ```sh
 curl -fLsS https://files.grouplens.org/datasets/movielens/ml-100k.zip -o /tmp/ml-100k.zip
 export TRITON_PTXAS_PATH=/path/to/cuda-12.9/bin/ptxas
-python benchmark/sparse_cp_movielens.py /tmp/ml-100k.zip --csv /tmp/movielens.csv
-python benchmark/results/movielens-u1/plot.py /tmp/movielens.csv /tmp/movielens.png
+python benchmarks/movielens/sparse_cp_movielens.py /tmp/ml-100k.zip --csv /tmp/movielens.csv
+python benchmarks/movielens/results/movielens-u1/plot.py /tmp/movielens.csv /tmp/movielens.png
 ```
 
 Repeated rows accumulate floating-point gradients in GPU scheduling order. The recorded training curves can vary slightly even with the same random seed. [Recorded metrics](metrics.csv)

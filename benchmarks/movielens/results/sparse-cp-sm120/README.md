@@ -11,6 +11,6 @@ With the [compiler fix](https://github.com/vimarsh6739/Enzyme-JAX/tree/vim/ttir-
 Run from the Triton checkout with its experimental reverse frontend and matching Enzyme-JAX extension. The CSV contains 25 event samples per implementation and configuration. Each timed kernel starts with restored, nonzero gradient buffers and fresh cotangents. Event quantization is visible at the small sizes. The command also writes the generated TTIR.
 
 ```bash
-python benchmark/sparse_cp.py --output run
-python benchmark/results/sparse-cp-sm120/plot.py
+python benchmarks/movielens/sparse_cp.py --output run
+python benchmarks/movielens/results/sparse-cp-sm120/plot.py
 ```
