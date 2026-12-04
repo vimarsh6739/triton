@@ -24,6 +24,11 @@ __all__ = ["Const", "Duplicated", "autodiff", "fwddiff"]
 
 _FORWARD_MODE = "ForwardMode"
 _REVERSE_MODE = "ReverseModeCombined"
+_WRAP = "enzyme-wrap{...}"
+_DEFAULT_PIPELINES = {
+    _FORWARD_MODE: f"{_WRAP},canonicalize",
+    _REVERSE_MODE: f"loop-invariant-code-motion,{_WRAP},canonicalize,remove-unnecessary-enzyme-ops,canonicalize,cse",
+}
 
 
 @dataclass(frozen=True)
@@ -46,11 +51,16 @@ class _DiffSpec:
     enzyme_version: str
     tensor_shape: tuple[int, ...] | None
     keep_temps: bool
+    pass_pipeline: str | None = None
+
+    @property
+    def pipeline(self) -> str:
+        return _DEFAULT_PIPELINES[self.mode] if self.pass_pipeline is None else self.pass_pipeline
 
     @property
     def key_material(self) -> str:
         return repr((self.mode, self.arg_names, self.arg_activities, self.runtime_arg_names, self.enzyme_version,
-                     self.tensor_shape, self.keep_temps))
+                     self.tensor_shape, self.keep_temps, self.pipeline))
 
 
 def _load_enzyme():
@@ -245,9 +255,7 @@ def _differentiate_ttir_module(mod, spec: _DiffSpec):
     if spec.keep_temps:
         _write_temp_mlir(wrapper, "triton-enzyme-in-")
     enzyme_call = _load_enzyme()
-    pipeline = f"enzyme-wrap{{{pass_arg}}},canonicalize"
-    if spec.mode == _REVERSE_MODE:
-        pipeline = f"loop-invariant-code-motion,{pipeline},remove-unnecessary-enzyme-ops,canonicalize,cse"
+    pipeline = spec.pipeline.replace(_WRAP, f"enzyme-wrap{{{pass_arg}}}")
     try:
         _, output = enzyme_call.run_pass_pipeline([], wrapper, pipeline)
     except ValueError as exc:
@@ -368,12 +376,18 @@ def _normalize_activities(arg_activities: Iterable[str | None] | None) -> tuple[
 class _AutodiffKernel:
 
     def __init__(self, kernel, *, mode: str, arg_activities: Iterable[str | None] | None,
-                 tensor_shape: int | Sequence[int] | None, keep_temps: bool):
+                 tensor_shape: int | Sequence[int] | None, keep_temps: bool, pass_pipeline: str | None):
         self._kernel = kernel
         if mode not in (_FORWARD_MODE, _REVERSE_MODE):
             raise ValueError(f"Unsupported Triton autodiff mode {mode!r}. "
                              "Use 'ForwardMode' or 'ReverseModeCombined'.")
         self._mode = mode
+        if pass_pipeline is not None:
+            if not isinstance(pass_pipeline, str):
+                raise TypeError("pass_pipeline must be an MLIR pass pipeline string")
+            if pass_pipeline.count(_WRAP) != 1:
+                raise ValueError(f"pass_pipeline must contain exactly one {_WRAP}")
+        self._pass_pipeline = pass_pipeline
         self._configured_arg_activities = _normalize_activities(arg_activities)
         if isinstance(tensor_shape, int):
             self._tensor_shape = (tensor_shape, )
@@ -478,6 +492,7 @@ class _AutodiffKernel:
             enzyme_version=_enzyme_version(),
             tensor_shape=self._tensor_shape,
             keep_temps=self._keep_temps,
+            pass_pipeline=self._pass_pipeline,
         )
 
         with _autodiff_pipeline(spec):
@@ -515,7 +530,7 @@ class _AutodiffKernel:
 
 
 def autodiff(kernel=None, *, mode: str = _REVERSE_MODE, arg_activities: Iterable[str | None] | None = None,
-             tensor_shape: int | Sequence[int] | None = None, keep_temps: bool = False):
+             tensor_shape: int | Sequence[int] | None = None, keep_temps: bool = False, pass_pipeline: str | None = None):
     """Differentiate a kernel. The default mode is ``ReverseModeCombined``.
 
     Use this function as a decorator or pass a JIT kernel directly.
@@ -525,6 +540,9 @@ def autodiff(kernel=None, *, mode: str = _REVERSE_MODE, arg_activities: Iterable
     Set output gradients to the required seeds before each launch.
     The kernel adds input gradients and clears output seeds at stored addresses.
     Use ``Const(value)`` for scalar arguments and inactive pointers in reverse mode.
+    To replace the mode's default Enzyme-JAX pass pipeline, pass an MLIR pipeline
+    string with ``enzyme-wrap{...}`` at the point where AD should run. Triton
+    fills in the entry, mode and argument activities for each specialization.
     """
 
     def decorator(fn):
@@ -534,6 +552,7 @@ def autodiff(kernel=None, *, mode: str = _REVERSE_MODE, arg_activities: Iterable
             arg_activities=arg_activities,
             tensor_shape=tensor_shape,
             keep_temps=keep_temps,
+            pass_pipeline=pass_pipeline,
         )
 
     if kernel is None:
@@ -546,5 +565,6 @@ def fwddiff(kernel=None, **kwargs):
 
     Use this function as a decorator or pass a JIT kernel directly.
     Use ``Duplicated(primal, tangent)`` for each active argument.
+    This accepts the same ``pass_pipeline`` option as ``autodiff``.
     """
     return autodiff(kernel, mode=_FORWARD_MODE, **kwargs)

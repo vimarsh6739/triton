@@ -13,6 +13,6 @@ python plot.py --softmax /tmp/softmax-run/timings.csv --output /tmp/softmax-run
 python cross_compile.py /tmp/softmax-run/cols-127/*.ttir --output /tmp/softmax-binaries
 ```
 
-`cross_compile.py` needs both Triton backends and llvm-readobj. The two .smt2 files check the seed and shift identities with Z3. For a small pre-AD launcher example, run `python scheduled_softmax.py` with the [Transform-enabled frontend](https://github.com/vimarsh6739/triton/pull/11). The optional artifact comparison uses `python replay_prior.py UPSTREAM_CHECKOUT "$OPT" add 2d_dot` on [this upstream revision](https://github.com/IaroslavElistratov/triton-autodiff/tree/d8b850a082cc2b2da28364ad66e4ba81aa66b9fa).
+`cross_compile.py` needs both Triton backends and llvm-readobj. The two .smt2 files check the seed and shift identities with Z3. Run `python scheduled_softmax.py` to compare the two pre-AD schedules through the public `pass_pipeline` option. The Enzyme-JAX Python bindings must include `detach-triton-softmax-shift`. The optional artifact comparison uses `python replay_prior.py UPSTREAM_CHECKOUT "$OPT" add 2d_dot` on [this upstream revision](https://github.com/IaroslavElistratov/triton-autodiff/tree/d8b850a082cc2b2da28364ad66e4ba81aa66b9fa).
 
 [Original schedules and compiler builds, full study, data and figures](https://github.com/vimarsh6739/triton/tree/b6493689730d174614c16a14a6be97ede816466d/benchmarks/ttir_study)
