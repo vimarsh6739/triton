@@ -1,0 +1,35 @@
+{
+  "torch_commit": "0d62256a2b23365f8e1604297eb23a6545102aa8",
+  "device": "NVIDIA GeForce RTX 5090",
+  "forward_and_vjp_relative_l2": {
+    "output": 0.0002704324730888357,
+    "dq": 0.0002988911764136851,
+    "dk": 0.0002940795640866199,
+    "dv": 0.00029066123564476423
+  },
+  "tritonbench_value_sdpa_backend": "FLASH_ATTENTION",
+  "eager_func_jvp_requires_grad_False": {
+    "exception": "Unsupported",
+    "message": "attempted to apply meta conversion to view functorch tensor"
+  },
+  "eager_func_jvp_requires_grad_True": {
+    "exception": "Unsupported",
+    "message": "attempted to apply meta conversion to view functorch tensor"
+  },
+  "jvp_of_compiled_flex_requires_grad_False": {
+    "exception": "Unsupported",
+    "message": "Unsupported functorch tracing attempt"
+  },
+  "jvp_of_compiled_flex_requires_grad_True": {
+    "exception": "Unsupported",
+    "message": "Unsupported functorch tracing attempt"
+  },
+  "compiled_func_jvp_requires_grad_False": {
+    "exception": "TorchRuntimeError",
+    "message": "RuntimeError when making fake tensor call"
+  },
+  "compiled_func_jvp_requires_grad_True": {
+    "exception": "TorchRuntimeError",
+    "message": "RuntimeError when making fake tensor call"
+  }
+}
