@@ -130,7 +130,7 @@ def capture_state(params, opt):
     return restore, copies[:len(params)]
 
 
-def main():
+def main(argv=None, method=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('weights', type=Path)
     parser.add_argument('data', type=Path, help="GSM8K train.jsonl or No Robots train_sft Parquet")
@@ -139,7 +139,7 @@ def main():
     parser.add_argument('--repeat', type=int, default=17)
     parser.add_argument('--batch-size', type=int, default=2)
     parser.add_argument('--seed', type=int, default=804)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     args.output.mkdir(parents=True, exist_ok=True)
     with (args.weights / 'model.safetensors-00001-of-00001.safetensors').open('rb') as shard:
         if hashlib.file_digest(shard, 'sha256').hexdigest() != '04b1c301231dd422b8860db31311ab2721511346a32cb1e079c4c4e5f1fe4696':
@@ -161,7 +161,7 @@ def main():
     dataset, warm_records, timed_records = load_training_data(args.data, args.batch_size)
     warmup = make_batch(tok, warm_records)
     batch = make_batch(tok, timed_records)
-    exe = triton.compile(str(args.ttir), options={'num_warps': 4})
+    exe = None if method == 'stock' else triton.compile(str(args.ttir), options={'num_warps': 4})
 
     def step(inputs):
         opt.zero_grad(set_to_none=True)
@@ -181,7 +181,7 @@ def main():
     print('adapter parameters', len(params), sum(p.numel() for p in params), 'gates', len(norms),
           'batch', tuple(batch['input_ids'].shape), 'supervised', (batch['labels'] != -100).sum().item(), flush=True)
 
-    modes = ['stock', 'stock-frozen', 'hand', 'ad']
+    modes = [method] if method is not None else ['stock', 'stock-frozen', 'hand', 'ad']
 
     def vector(parts):
         return torch.cat([p.detach().float().reshape(-1) for p in parts])
@@ -190,7 +190,8 @@ def main():
     quality = []
     gate_checks = []
     layer_names = {id(m): name for name, m in model.named_modules() if isinstance(m, FusedRMSNormGated)}
-    for mode in ('stock', 'stock-repeat', 'ad', 'hand', 'stock-frozen'):
+    check_modes = dict.fromkeys(['stock', 'stock-repeat', *modes])
+    for mode in check_modes:
         restore()
         with gates(mode, exe, (gate_checks, layer_names)):
             out = step(batch)

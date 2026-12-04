@@ -213,7 +213,7 @@ def _attn_fwd(
     desc_o.store([qo_offset_y, 0], acc.to(dtype))
 
 
-def benchmark():
+def benchmark(case=None):
     torch.manual_seed(105)
     Z, H = 4, 2
     N_CTX, HEAD_DIM = 128, 64
@@ -235,41 +235,57 @@ def benchmark():
 
     triton.set_allocator(alloc_fn)
     grid = (triton.cdiv(N_CTX, 64), Z * H, 1)
-    compiled = texp.fwddiff(_attn_fwd, keep_temps=True)[grid](
-        texp.Const(sm_scale),
-        texp.Duplicated(softmax_lse, dsoftmax_lse),
-        texp.Const(Z),
-        texp.Const(H),
-        texp.Duplicated(q, dq),
-        texp.Duplicated(k, dk),
-        texp.Duplicated(v, dv),
-        texp.Duplicated(o, do),
-        N_CTX=N_CTX,
-        HEAD_DIM=HEAD_DIM,
-        BLOCK_M=64,
-        BLOCK_N=32,
-        FP8_OUTPUT=False,
-        STAGE=1,
-        warp_specialize=False,
-        IS_HOPPER=False,
-        num_warps=4,
-        num_stages=2,
-    )
-    torch.cuda.synchronize()
 
-    # write the derivative of attention to a file
-    with open("attn_fwd.mlir", "w") as f:
-        f.write(compiled.asm["ttir"])
+    def generated():
+        return derivative[grid](
+            texp.Const(sm_scale),
+            texp.Duplicated(softmax_lse, dsoftmax_lse),
+            texp.Const(Z),
+            texp.Const(H),
+            texp.Duplicated(q, dq),
+            texp.Duplicated(k, dk),
+            texp.Duplicated(v, dv),
+            texp.Duplicated(o, do),
+            N_CTX=N_CTX,
+            HEAD_DIM=HEAD_DIM,
+            BLOCK_M=64,
+            BLOCK_N=32,
+            FP8_OUTPUT=False,
+            STAGE=1,
+            warp_specialize=False,
+            IS_HOPPER=False,
+            num_warps=4,
+            num_stages=2,
+        )
 
     def reference(q_arg, k_arg, v_arg):
         scores = torch.matmul(q_arg, k_arg.transpose(2, 3)) * sm_scale
         probs = torch.softmax(scores.float(), dim=-1).to(q_arg.dtype)
         return torch.matmul(probs, v_arg).half()
 
-    ref_o, ref_do = torch.func.jvp(reference, (q, k, v), (dq, dk, dv))
+    def replay():
+        return torch.func.jvp(reference, (q, k, v), (dq, dk, dv))
+
+    ref_o, ref_do = replay()
+    if case is not None and case.variant == 'original':
+        fp64 = torch.func.jvp(lambda q, k, v: ((q @ k.transpose(-1, -2)) * sm_scale).softmax(-1) @ v,
+                             tuple(t.double() for t in (q, k, v)), tuple(t.double() for t in (dq, dk, dv)))
+        for got, expected in zip((ref_o, ref_do), fp64):
+            torch.testing.assert_close(got.double(), expected, atol=.01, rtol=.01)
+        case.record('tutorial 128 tokens', 'primal + QKV JVP', 'PyTorch JVP', case.time(replay))
+        return
+    forward = texp.fwddiff if case is None else case.fwddiff
+    derivative = forward(_attn_fwd, keep_temps=case is None)
+    compiled = generated()
+    torch.cuda.synchronize()
+    if case is None:
+        with open("attn_fwd.mlir", "w") as f:
+            f.write(compiled.asm["ttir"])
     check_ir(compiled, "_attn_fwd", ("scf.for", "tt.dot"))
     assert_close("primal", o, ref_o, atol=1e-2)
     assert_close("tangent", do, ref_do, atol=3e-2, rtol=1e-2)
+    if case is not None:
+        case.record('tutorial 128 tokens', 'primal + QKV JVP', 'Triton AD', case.time(generated))
 
 
 if __name__ == "__main__":

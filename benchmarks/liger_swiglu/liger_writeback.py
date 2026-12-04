@@ -78,7 +78,7 @@ def specialize(module, mode):
 
 
 @functools.lru_cache()
-def compiled_backward(dtype, width, scale, device, mode):
+def compiled_backward(dtype, width, scale, device, mode, pipeline=None, opt=None):
     kernel = swiglu._swiglu_forward_kernel
     block, warps = swiglu.calculate_settings(width)
     if swiglu._should_tile(width):
@@ -89,7 +89,7 @@ def compiled_backward(dtype, width, scale, device, mode):
     # aligned dummy pointers. Only the specialization, not their data, is used.
     dummy = torch.empty(16, dtype=dtype, device=device)
     dup = Duplicated(dummy, dummy)
-    opt = os.environ["ENZYME_OPT"]
+    opt = opt or os.environ["ENZYME_OPT"]
 
     def run_opt(source, *passes):
         return subprocess.check_output([opt, *passes], input=source, text=True)
@@ -105,12 +105,14 @@ def compiled_backward(dtype, width, scale, device, mode):
         active = ["enzyme_dup"] * 3 + ["enzyme_const"] * (3 if swiglu._should_tile(width) else 2)
         name = kernel.__name__
         wrap = f"--enzyme-wrap=infn={name} outfn=revdiffe{name} argTys={','.join(active)} mode=ReverseModeCombined"
-        derivative = run_opt(stable, wrap, "--canonicalize", "--remove-unnecessary-enzyme-ops",
-                             "--canonicalize", "--strip-debuginfo")
+        flags = [wrap, "--canonicalize", "--remove-unnecessary-enzyme-ops", "--canonicalize", "--strip-debuginfo"]
+        derivative = (run_opt(stable, *flags) if pipeline is None
+                      else pipeline.external(opt, stable, flags, "revdiffe" + name))
         vjp_ir = "module {\n" + _make_public(_find_tt_func(derivative, "revdiffe" + name)) + "\n}"
         mode = "overwrite"
     else:
-        vjp = autodiff(kernel).warmup(dup, dup, dup, Const(width), Const(scale), width, **launch)
+        differentiate = pipeline.autodiff if pipeline is not None else autodiff
+        vjp = differentiate(kernel).warmup(dup, dup, dup, Const(width), Const(scale), width, **launch)
         vjp_ir = vjp.asm["ttir"]
     generic = run_opt(vjp_ir, "--strip-debuginfo", "--mlir-print-op-generic")
     with ir.Context() as ctx:
@@ -130,7 +132,7 @@ def compiled_backward(dtype, width, scale, device, mode):
         return triton.compile(str(path), options={"num_warps": warps}), block
 
 
-def backward(a, b, seed, scale, mode):
+def backward(a, b, seed, scale, mode, pipeline=None, opt=None):
     """Run on dense storage. 'donate' consumes both input buffers, once."""
     rows, width = a.shape
     seed = seed.contiguous().view_as(a)
@@ -152,7 +154,7 @@ def backward(a, b, seed, scale, mode):
     else:
         raise ValueError(f"Unknown pullback mode {mode}")
 
-    executable, block = compiled_backward(a.dtype, width, scale, a.device, mode)
+    executable, block = compiled_backward(a.dtype, width, scale, a.device, mode, pipeline, opt)
     grid = (rows, triton.cdiv(width, block), 1) if swiglu._should_tile(width) else (rows, 1, 1)
     cotangent = seed.clone() if mode == "discard" else seed
     # Liger specializes n_cols only in the one-program-per-row implementation.
