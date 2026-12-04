@@ -1,0 +1,46 @@
+# Find a spoken word with a Triton gradient
+
+Kdenlive lets an editor select words in a transcript and insert that passage into the video timeline. Its native Whisper backend requests a start and end time for every word. This example runs that Whisper feature on CUDA. [Kdenlive manual](https://docs.kdenlive.org/en/effects_and_filters/speech_to_text.html#creating-clips-using-speech-recognition) · [Kdenlive's Whisper call](https://github.com/KDE/kdenlive/blob/73f290d57a9ec01d5b6513f644f631d9eac4923a/data/scripts/whisper/whispertotext.py#L69-L84)
+
+**Review `diagonal()` first.** Whisper scores a path through its token-by-audio-frame matrix by adding the costs of the visited cells. At each cell its Triton kernel takes the cheapest of three predecessors. It also compares those same predecessors to save which one won. A CPU loop follows those choices backwards. [Whisper kernel](https://github.com/openai/whisper/blob/31243bad24cc746f07d4c8bfdd2d974872cb1803/whisper/triton_ops.py#L27-L40) · [Whisper backtrace](https://github.com/openai/whisper/blob/31243bad24cc746f07d4c8bfdd2d974872cb1803/whisper/timing.py#L57-L79)
+
+For a unique winning path, increasing one local cost by a sufficiently small amount raises the final score by that amount exactly when the path visited the cell. Its derivative is 1 on the path and 0 elsewhere. We write the minimum once, call `autodiff(diagonal)`, and seed the bottom-right distance with 1. With tied paths the gradient need not be unique. The generated reverse selects the same predecessor as Whisper CUDA on our tie fixtures. [Triton implementation](alignment.py) · [Prior work on the DTW gradient](https://proceedings.mlr.press/v70/cuturi17a/cuturi17a.pdf#page=3)
+
+![Whisper token-by-frame scores and the path recovered from the gradient. The two occurrences of country begin at 6.02 and 10.22 seconds.](jfk-alignment.png)
+
+Whisper's `tiny.en` model gave the two occurrences of “country” in its JFK recording different intervals, **6.02–6.36 s** and **10.22–10.50 s**. We transcribed the clip twice, passing the generated indices into Whisper's word-boundary code on the second run. All 572 ordered path cells and all 22 word ranges matched. The first eight recordings of a LibriSpeech validation sample, from one additional speaker, matched on 197 more words across nine windows. These checks use Whisper's CUDA implementation as the reference. [Word-boundary code](https://github.com/openai/whisper/blob/31243bad24cc746f07d4c8bfdd2d974872cb1803/whisper/timing.py#L214-L231) · [Per-recording results](librispeech.csv)
+
+## What the schedule costs
+
+| JFK alignment, RTX 5090 | Median | 10th–90th percentile |
+| --- | ---: | ---: |
+| Whisper CUDA and its CPU backtrace | 0.424 ms | 0.413–0.443 ms |
+| Generated reverse, one GPU launch per sweep | 0.443 ms | 0.436–0.457 ms |
+| Generated reverse, one launch per diagonal | 40.419 ms | 38.460–41.186 ms |
+
+Each measurement starts with the same 23 × 550 GPU cost matrix and ends with the ordered path on the CPU. It includes allocation, transfer and path extraction. We warmed up each method three times, shuffled their order over 41 rounds and synchronized the GPU around each sample. Audio decoding, model inference and compilation are outside this timing. The two AD variants differentiate the same Triton function. [Benchmark](benchmark.py) · [Raw samples](rtx5090-jfk.json)
+
+The current frontend cannot lower the three dynamic `memref.alloc` loop tapes from differentiating Whisper's unchanged kernel. This draft saves the forward distance table and schedules the generated derivative one diagonal at a time in reverse order. The faster schedule puts the loop on the GPU. It holds a float32 distance table, its adjoint, and the input-cost gradient.
+
+The handwritten alignment is 69 source lines across `dtw_kernel`, `dtw_cuda` and `backtrace`. The demo's full alignment module is 92, including both schedules and the written MLIR loop. These counts include decorators and function docstrings and exclude imports, the module docstring, comments and blank lines. The demo removes the separate traceback rule. The schedule accounts for the extra code.
+
+## Reproduce
+
+Use a CUDA environment with this Triton branch, PyTorch, ffmpeg and the Enzyme-JAX extension built with Triton support. These commands run from this benchmark directory. [Enzyme-JAX extension](https://github.com/vimarsh6739/Enzyme-JAX/pull/5)
+
+```sh
+git clone --depth 1 --branch v20250625 https://github.com/openai/whisper /tmp/whisper-reference
+python -m pip install /tmp/whisper-reference matplotlib
+python check_whisper.py /tmp/whisper-reference/tests/jfk.flac --save-dir /tmp/whisper-jfk
+python plot_alignment.py /tmp/whisper-jfk jfk-alignment.png --highlight country
+python benchmark.py /tmp/whisper-jfk/costs-0.npy --reference /tmp/whisper-jfk/path-0.npy \
+  --include-python-sweep --check-ties --output timings.json
+```
+
+For the eight additional recordings, download the pinned shard and run the corpus check. It prints one CSV row per recording. [LibriSpeech sample](https://huggingface.co/datasets/hf-internal-testing/librispeech_asr_dummy/blob/5be91486e11a2d616f4ec5db8d3fd248585ac07a/clean/validation-00000-of-00001.parquet)
+
+```sh
+curl -fL https://huggingface.co/datasets/hf-internal-testing/librispeech_asr_dummy/resolve/5be91486e11a2d616f4ec5db8d3fd248585ac07a/clean/validation-00000-of-00001.parquet -o /tmp/whisper-validation.parquet
+python -m pip install duckdb
+python check_librispeech.py /tmp/whisper-validation.parquet
+```
