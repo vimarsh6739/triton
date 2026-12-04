@@ -13,7 +13,7 @@ Each time covers all 512 complete updates, host transfers and three evaluations.
 
 The 32-update study required relative L2 differences of at most 1% in the final *parameter change* and at most 0.05 dB per test image. We kept both thresholds. After 512 updates, five of the nine comparisons to compiled PyTorch exceed the parameter threshold. This includes the compiled repeat at 1.31% and 1.50% on seeds 43 and 97. TTIR exceeds it on seed 97 at 1.48%. The maximum is 2.30% for handwritten CUDA on seed 97. Every per-image quality comparison passes. On the first update all four methods' concatenated parameter gradients agree with native eager PyTorch to relative L2 below 10⁻⁷. [All fitted parameter and PSNR checks](fit_checks.csv) · [First-step gradients](first_step.csv)
 
-An initial run stopped on seed 43 at a 2.41% TTIR parameter-change difference. The completed run below writes each raw outcome before returning a failing status for the original threshold violations. That preserves both the results and the failed check. Run from `benchmark/bilateral` with the prepared photos and checkpoint.
+An initial run stopped on seed 43 at a 2.41% TTIR parameter-change difference. The completed run below writes each raw outcome before returning a failing status for the original threshold violations. That preserves both the results and the failed check. Run from `benchmarks/hdrnet` with the prepared photos and checkpoint.
 
 ```sh
 python -m training.fivek.fit /tmp/lol.npz /tmp/fivek-pairs /tmp/fivek-long --short-edge 832 --epochs 64 --rounds 3 --repeat-reference

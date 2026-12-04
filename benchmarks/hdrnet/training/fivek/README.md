@@ -29,7 +29,7 @@ Every trial trains four epochs in the same order for all three methods, with bat
 
 The compiled PyTorch path combines the coefficient CNN, native grid sampler and MSE. CUDA and TTIR compile the same coefficient CNN and MSE and call their bilateral operators. All three execute the same native PyTorch full-resolution guide. The parent benchmark documents the incorrect color-matrix gradient seen when compiling that guide in this PyTorch build. The first-step check compares every method against native eager PyTorch on the first photograph. The full-fit check compares parameter changes and per-image PSNR between methods. [Model, controls and compiler versions](../README.md)
 
-Run from `benchmark/bilateral`. The rendering environment used Python 3.12, RawPy 0.25.1 with LibRaw 0.21.4, tifffile 2025.10.16, Pillow 13.0.0, NumPy 2.5.5 and `tificc` from Little CMS 2.14. The script fetches the pinned originals from MIT and verifies their hashes. Use the parent checkpoint instructions to create the NPZ with the released network weights. Its photograph is used only by the checkpoint exporter.
+Run from `benchmarks/hdrnet`. The rendering environment used Python 3.12, RawPy 0.25.1 with LibRaw 0.21.4, tifffile 2025.10.16, Pillow 13.0.0, NumPy 2.5.5 and `tificc` from Little CMS 2.14. The script fetches the pinned originals from MIT and verifies their hashes. Use the parent checkpoint instructions to create the NPZ with the released network weights. Its photograph is used only by the checkpoint exporter.
 
 ```sh
 python3.12 -m venv /tmp/fivek-render
