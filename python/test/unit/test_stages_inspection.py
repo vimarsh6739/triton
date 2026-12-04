@@ -138,7 +138,8 @@ def test_reverse_autodiff_module_and_launcher_signature():
     assert options == ("infn=kernel outfn=revdiffekernel argTys=enzyme_dup,enzyme_const,enzyme_dup "
                        "mode=ReverseModeCombined")
     assert _pipeline_cache_key(spec) != _pipeline_cache_key(replace(spec, mode="ForwardMode"))
-    assert _pipeline_cache_key(spec) == _pipeline_cache_key(replace(spec, pass_pipeline=spec.pipeline))
+    # An explicit Enzyme-only pipeline bypasses the native TTIR optimizer.
+    assert _pipeline_cache_key(spec) != _pipeline_cache_key(replace(spec, pass_pipeline=spec.pipeline))
     compiled = SimpleNamespace(src=SimpleNamespace(
         signature={"x": "*fp32", "scale": "fp32", "out": "*fp32", "BLOCK": "constexpr"}))
     for _ in range(2):
