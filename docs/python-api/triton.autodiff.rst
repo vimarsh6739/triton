@@ -80,6 +80,11 @@ Set each output gradient buffer to the required seed before each launch.
 The derivative kernel reads these seeds and clears them at stored addresses.
 Masked stores leave the other seed values unchanged.
 
+Before generating a reverse kernel, Triton runs loop-invariant code motion
+on the primal TTIR. For example, a dot product of two fixed vectors can move
+outside a time loop before Enzyme builds its gradient. Common subexpression
+elimination runs after the derivative cleanup.
+
 Use ``Const(value)`` for inactive pointers and scalar arguments.
 Reverse mode currently supports gradients in pointer buffers only.
 It does not return scalar gradients or a separate backward kernel.
