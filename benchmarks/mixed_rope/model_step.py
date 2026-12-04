@@ -46,7 +46,7 @@ def load_image(path, device):
     ).permute(2, 0, 1)[None]
 
 
-def logits(weights, image, method, compiled):
+def logits(weights, image, method, rotation):
     def linear(value, layer):
         return F.linear(value, weights[layer + ".weight"], weights[layer + ".bias"])
 
@@ -70,10 +70,12 @@ def logits(weights, image, method, compiled):
         q, k, v = qkv.permute(2, 0, 3, 1, 4).unbind()
         if method in ("ttir", "hand"):
             rq, rk = TrainableRotation.apply(qkv, freq[:, j], method).unbind()
+        elif method == "registered_ttir":
+            rq, rk = rotation(qkv, freq[:, j]).unbind()
         elif method == "published_torch":
             rq, rk = apply_cis(q[:, :, 1:], k[:, :, 1:], cis[j])
         else:
-            rq, rk = compiled(
+            rq, rk = rotation(
                 q[:, :, 1:], k[:, :, 1:], freq[:, j], weights["freqs_t_x"], weights["freqs_t_y"]
             )
         q, k = torch.cat((q[:, :, :1], rq), 2), torch.cat((k[:, :, :1], rk), 2)
@@ -91,7 +93,15 @@ def main():
     parser.add_argument("image", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--rounds", type=int, default=10)
+    parser.add_argument(
+        "--whole-graph", action="store_true", help="Compare complete Inductor forward and backward graphs"
+    )
+    parser.add_argument(
+        "--compile-complex", action="store_true", help="Also try compiling the published complex model"
+    )
     args = parser.parse_args()
+    if args.compile_complex and not args.whole_graph:
+        parser.error("--compile-complex requires --whole-graph")
     src = torch.load(args.checkpoint, map_location="cpu", weights_only=True)["model"]
     image = load_image(args.image, "cuda")
     label = torch.tensor([258], device="cuda")  # Samoyed in ImageNet-1k.
@@ -100,10 +110,32 @@ def main():
     opt = torch.optim.SGD([v for v in weights.values() if v.requires_grad], lr=1e-4, foreach=True)
     methods = ["published_torch", "compiled_real", "hand", "ttir"]
 
+    def model_loss(method, rotation):
+        def evaluate(weights, image, label):
+            scores = logits(weights, image, method, rotation)
+            return scores, F.cross_entropy(scores, label)
+
+        return evaluate
+
+    evaluate = {name: model_loss(name, compiled) for name in methods}
+    if args.whole_graph:
+        from registered import rotate_patches
+
+        methods = ["published_torch", "ttir", "whole_real", "whole_ttir"]
+        if args.compile_complex:
+            methods.append("whole_published")
+        for name, implementation, rotation in (
+            ("whole_real", "whole_real", real),
+            ("whole_ttir", "registered_ttir", rotate_patches),
+            ("whole_published", "published_torch", None),
+        ):
+            evaluate[name] = torch.compile(
+                model_loss(implementation, rotation), fullgraph=True, dynamic=False
+            )
+
     def step(name):
         opt.zero_grad(set_to_none=True)
-        scores = logits(weights, image, name, compiled)
-        loss = F.cross_entropy(scores, label)
+        scores, loss = evaluate[name](weights, image, label)
         loss.backward()
         opt.step()
         return scores, loss
@@ -120,8 +152,10 @@ def main():
         w.writerow(("method", "field", "relative_l2", "max_abs"))
         for name in methods:
             reset()
+            print("Checking", name, flush=True)
             scores, loss = step(name)
-            print(name, "top1", scores.argmax().item(), "loss", loss.item(), flush=True)
+            top1 = scores.argmax().item()
+            print(name, "top1", top1, "loss", loss.item(), flush=True)
             current = {k: v.grad.detach().cpu() for k, v in weights.items() if v.requires_grad}
             current.update(logits=scores.detach().cpu(), loss=loss.detach().cpu())
             if name == methods[0]:
@@ -130,8 +164,13 @@ def main():
                 diff = v.double() - reference[k].double()
                 err = (diff.norm() / reference[k].double().norm().clamp_min(1e-15)).item()
                 w.writerow((name, k, err, diff.abs().max().item()))
-                if not torch.isfinite(diff).all() or err > 0.002 or scores.argmax().item() != 258:
+                if not torch.isfinite(diff).all() or err > 0.002 or top1 != 258:
                     raise ValueError((name, k, err))
+            cf.flush()
+    if args.whole_graph:
+        for name in methods:
+            reset()
+            step(name)
     rng = random.Random(54)
     with (args.output / "model-steps.csv").open("w", newline="") as tf:
         w = csv.writer(tf, lineterminator="\n")

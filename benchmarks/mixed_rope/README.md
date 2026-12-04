@@ -21,9 +21,26 @@ The Triton forward in `kernels.py::rotate` accepts the even and odd channels, bo
 
 Each operator entry is a median across 15 randomized paired rounds. At 384² the generated tile finished ahead of Inductor in 15/15, and the paired hand/AD ratio had median 1.000. Across the three cases the generated frequency gradient agreed with FP64 to relative L2 within 2.41 × 10⁻⁷. The maximum relative error among BF16 outputs and activation gradients was 0.00166. Liger’s release returned gradients for Q and K and `None` for cosine and sine when all four inputs required gradients in a separate standard-layout probe.
 
-In nine paired whole-model SGD steps, the generated tile finished ahead of native complex PyTorch in eight rounds. The wall-time difference is 0.46 ms by the medians. The handwritten tile completed seven rounds ahead of the generated tile. All methods classified the Samoyed correctly with cross-entropy 0.41851. All 176 parameter gradients from the generated model matched the native complex control within 2.91 × 10⁻⁵ relative L2, including 4.81 × 10⁻⁶ for the trained frequency tensor. This experiment uses one image, synthetic operator inputs at other shapes, and one GPU. A full-model Inductor compilation was outside this comparison. [Operator times and order](results/timings.csv) · [FP64 checks](results/checks.csv) · [Full-model times](results/model-steps.csv) · [Every model gradient](results/model-checks.csv)
+In nine paired whole-model SGD steps, the generated tile finished ahead of native complex PyTorch in eight rounds. The wall-time difference is 0.46 ms by the medians. The handwritten tile completed seven rounds ahead of the generated tile. All methods classified the Samoyed correctly with cross-entropy 0.41851. All 176 parameter gradients from the generated model matched the native complex control within 2.91 × 10⁻⁵ relative L2, including 4.81 × 10⁻⁶ for the trained frequency tensor. This experiment uses one image, synthetic operator inputs at other shapes, and one GPU. [Operator times and order](results/timings.csv) · [FP64 checks](results/checks.csv) · [Full-model times](results/model-steps.csv) · [Every model gradient](results/model-checks.csv)
 
 ![Paired mixed rotary and full model results](results/timings.png)
+
+## What happens when Inductor can compile the whole model?
+
+The real-valued PyTorch model completes the full SGD step in **9.25 ms**. The compiled model with the generated Triton derivative takes **10.70 ms**. Real PyTorch finished first in **15 of 15** randomized paired rounds. The 384² BF16 operator result and the 224² FP32 model step measure different shapes, precision and surrounding code.
+
+Both compiled paths use `torch.compile(fullgraph=True, dynamic=False)` over all twelve blocks, the classifier and cross-entropy. AOTAutograd captures the model backward. Both paths time the same eager foreach SGD update. `registered.py` exposes the Triton forward and its generated VJP as opaque PyTorch custom operators. Inductor can fuse adjacent operations in the real-valued path. Attributing the time difference to fusion, materialization or dispatch would require a kernel-level profile. The released complex formulation ran eagerly. With the pinned compiler, trying to compile it raised `KeyError: 'complex64'` during Inductor’s Triton type-signature generation.
+
+| 224² image, FP32 | Median full SGD step |
+|---|---:|
+| Released complex PyTorch, eager | 14.77 ms |
+| Eager model with Triton AD | 13.93 ms |
+| Whole-model Inductor, real PyTorch rotation | 9.25 ms |
+| Whole-model Inductor, generated Triton rotation VJP | 10.70 ms |
+
+Each step predicted ImageNet class 258 with loss 0.41851. Against the released eager computation, all 176 parameter gradients from compiled Triton AD agreed within 2.08 × 10⁻⁵ relative L2. The learned frequency gradient differed by 4.66 × 10⁻⁶. [Timing order and samples](results/whole-graph/model-steps.csv) · [All gradients](results/whole-graph/model-checks.csv)
+
+![Whole-model timing samples, with median marked by a dark line](results/whole-graph/timings.png)
 
 ## Reproduce
 
@@ -34,7 +51,10 @@ python benchmark.py --output /tmp/mixed-rope-results
 curl -fL https://huggingface.co/naver-ai/rope_mixed_deit_small_patch16_LS/resolve/861edba1a542891456302b8f87afd4f289aa4abe/pytorch_model.bin -o /tmp/ropevit.bin
 curl -fL https://raw.githubusercontent.com/pytorch/hub/c3beaae7d32fca2a23fec30aa7938ef5c9b6e5d5/images/dog.jpg -o /tmp/ropevit-dog.jpg
 python model_step.py /tmp/ropevit.bin /tmp/ropevit-dog.jpg --output /tmp/mixed-rope-results --rounds 9
-python plot.py  # regenerate the figure from the checked-in CSVs
+python model_step.py /tmp/ropevit.bin /tmp/ropevit-dog.jpg --output /tmp/mixed-rope-whole --whole-graph --rounds 15
+python plot.py  # regenerate the figures from the checked-in CSVs
 ```
 
 The checkpoint SHA-256 is `2e7a0511c552acb279458ba172356b739787358cf4f34769eaef12193cc52e02` and the example image SHA-256 is `f3f87bb8ab3c26c7ecfd3ac60421d7f32b0503d1d6c5baf8bac42ed93d86351a`.
+
+Add `--compile-complex` to the whole-graph command to reproduce the complex compiler failure.
