@@ -30,7 +30,7 @@ Each CSV contains 51 shuffled CUDA-event samples per case after five warmup roun
 
 Use the Triton checkout with the reverse frontend at 46f4934ff8 (or the compatible hooks at 03bead828c), the Enzyme-JAX reverse binding with the seed synchronization fix and Liger at cc29eda82744aece335c1ca4bd3ace5c9d768048. The recorded binding has SHA-256 72451477afb2a5f4cda29409d3e17fa9eb667d62c401fb640f23e9d3cbc2e852. The environment used PyTorch 2.12.0a0+git0d62256, CUDA ptxas 12.9.86 and driver 575.57.08.
 
-From the benchmark directory with Liger's src, the Triton frontend and the compiled binding on PYTHONPATH:
+From `benchmarks/groupnorm` with Liger's src, the Triton frontend and the compiled binding on PYTHONPATH:
 
 ```sh
 mkdir groupnorm-run
