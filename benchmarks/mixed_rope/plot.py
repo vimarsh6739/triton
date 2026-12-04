@@ -13,6 +13,29 @@ def load(name):
         return list(csv.DictReader(file))
 
 
+def plot_whole_graph():
+    rows = load("whole-graph/model-steps.csv")
+    fig, axis = plt.subplots(figsize=(6.4, 3.3), layout="constrained")
+    groups = [
+        ("published_torch", "Eager complex"),
+        ("ttir", "Eager + Triton AD"),
+        ("whole_real", "Compiled real"),
+        ("whole_ttir", "Compiled + Triton AD"),
+    ]
+    for i, (key, label) in enumerate(groups):
+        values = [float(row["wall_ms"]) for row in rows if row["method"] == key]
+        axis.scatter(values, [i] * len(values), s=15, color="#6786a2", alpha=0.55)
+        axis.scatter(median(values), i, s=48, marker="|", color="#111111", linewidth=2)
+    axis.set(
+        yticks=range(len(groups)),
+        yticklabels=[label for _, label in groups],
+        xlabel="Single-image SGD step (ms)",
+        title="RoPE-ViT-S, 224², FP32, RTX 5090",
+    )
+    axis.invert_yaxis()
+    fig.savefig(Path(__file__).parent / "results" / "whole-graph" / "timings.png", dpi=170)
+
+
 if __name__ == "__main__":
     operator, steps = load("timings.csv"), load("model-steps.csv")
     fig, axes = plt.subplots(1, 2, figsize=(9.2, 3.5), layout="constrained")
@@ -51,3 +74,4 @@ if __name__ == "__main__":
         title="12-block ImageNet RoPE-ViT-S",
     )
     fig.savefig(Path(__file__).parent / "results" / "timings.png", dpi=170)
+    plot_whole_graph()
