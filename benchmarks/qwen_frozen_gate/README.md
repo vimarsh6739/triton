@@ -32,7 +32,7 @@ The GSM8K workload makes one native warm-up update on the first two worked examp
 
 ## Reproduction
 
-Use the reverse-enabled Triton from this branch, the Python Enzyme-JAX binding used by its parent, the Enzyme-JAX CLI on `PATH`, a CUDA PyTorch build and the pinned FLA source on `PYTHONPATH`. Set `ENZYME_OPT` to the Enzyme-JAX CLI if its executable is outside `PATH`. The downloaded safetensors shard had SHA256 `04b1c301231dd422b8860db31311ab2721511346a32cb1e079c4c4e5f1fe4696`.
+From this directory, use the fixed reverse-pipeline frontend at `d3004dd29a`, its reverse-enabled Python Enzyme-JAX binding, the Enzyme-JAX CLI on `PATH`, a CUDA PyTorch build and the pinned FLA source on `PYTHONPATH`. Set `ENZYME_OPT` to the Enzyme-JAX CLI if its executable is outside `PATH`. The downloaded safetensors shard had SHA256 `04b1c301231dd422b8860db31311ab2721511346a32cb1e079c4c4e5f1fe4696`. [Measured Triton frontend](https://github.com/vimarsh6739/triton/tree/d3004dd29a69a38c5bbff0d4b351617788e8ad8d)
 
 ```sh
 python -m pip install 'transformers==5.5.0' 'peft==0.18.1' 'accelerate==1.12.0' 'duckdb==1.4.2' einops matplotlib
