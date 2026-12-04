@@ -9,10 +9,10 @@ import sys
 import torch
 import triton
 import triton.language as tl
-from triton.experimental import Const, Duplicated, autodiff
+from triton.experimental import Const, Duplicated
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from test_utils import PLACEMENTS, pass_placement
+from test_utils import PLACEMENTS, Pipeline
 
 
 @triton.jit
@@ -47,22 +47,21 @@ def run(args):
         dw.fill_(0.125)
 
     graphs = {}
-    diff = autodiff(recurrent_projection)
 
     def launch(slot):
         return diff[(args.rows,)](Duplicated(w, dw[slot]), Const(x), Duplicated(out[slot], dout[slot]),
                                   Const(decay), Const(args.steps), WIDTH=args.width, num_warps=4)
 
     for placement in PLACEMENTS:
-        with pass_placement(placement):
-            reset()
-            compiled = launch(0)
-            (args.output / f"{placement}.ttir").write_text(compiled.asm["ttir"])
-            reset()
-            graph = torch.cuda.CUDAGraph()
-            with torch.cuda.graph(graph):
-                for slot in range(args.launches):
-                    launch(slot)
+        diff = Pipeline(placement).autodiff(recurrent_projection)
+        reset()
+        compiled = launch(0)
+        (args.output / f"{placement}.ttir").write_text(compiled.asm["ttir"])
+        reset()
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph):
+            for slot in range(args.launches):
+                launch(slot)
         for _ in range(4):
             reset()
             graph.replay()

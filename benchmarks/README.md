@@ -19,19 +19,41 @@ For a standard AD evaluation, run [GradBench LogSumExp](gradbench_lse/). Its val
 
 ## Comparing pass placement
 
-Run an existing benchmark once per placement from `benchmarks/`. This example compares AdamW's forward and reverse derivatives on the same inputs.
+Each workload's `compare.py` supplies its inputs, original implementation, generated derivatives and correctness checks. Run the shared driver from `benchmarks/` for the whole suite, or from an individual benchmark folder for that workload. Use a new output path each time.
 
 ```sh
-run=$(mktemp -d)
-for placement in none pre post both; do
-  python run_placement.py "$placement" adamw/bench_adamw.py \
-    --modes jvp vjp --csv "$run/adamw-$placement.csv"
-done
+python run_placement.py saxpy ttir_study --output /tmp/triton-ad-smoke
+python run_placement.py --assets /path/to/assets.json --output /tmp/triton-ad-full
 ```
 
-Compare `post` with `both` to measure what running the same passes before AD adds.
-All four placements retain Triton's ordinary compiler passes.
-The [shared helper](test_utils.py) applies the selected placement to public Triton AD calls in the benchmark process. Workloads that invoke an external optimizer supply their own pipeline.
+The driver runs the original code and each of four derivatives in separate processes. `none` differentiates with the ordinary Triton frontend. `pre` adds the TTIR optimizer before differentiation, `post` runs it on the extracted derivative, and `both` does both. Every derivative uses the same inputs and output seeds as its comparison. Some upstream inference kernels expose only a forward pass. Their rows name the reference used for the matching derivative.
+
+`table.md` lists the median times for each workload and scope in microseconds. `measurements.csv` includes the implementation, correctness status and details. Each process also has a log and its original workload outputs. Run `python run_placement.py --summarize --output /tmp/triton-ad-full` to rebuild this table using an existing local run. A subset of placements can be requested with `--variants original post both`.
+
+Follow each folder's setup instructions for the released weights, upstream checkouts, extensions and data. Supply their locations in a JSON file keyed by folder. The optional `shared` object provides common asset names. If two upstream programs need different Python dependencies, supply their environment overrides in `environment`, keyed by folder (for example a `PYTHONPATH` for RoPE-ViT). This example supplies two datasets and the GradBench checkout.
+
+```json
+{
+  "shared": {"movielens_100k": "/data/ml-100k.zip"},
+  "adamw": {"optdigits": "/data/optdigits.tra"},
+  "gradbench_lse": {"gradbench": "/src/gradbench"}
+}
+```
+
+| Folder | Asset keys |
+| --- | --- |
+| `adamw` | `optdigits` |
+| `movielens`, `code_comparison` | `movielens_100k` |
+| `hdrnet` | `hdrnet_checkpoint`, `hdrnet_lol`, `hdrnet_fivek` |
+| `whisper_alignment` | `whisper_audio`, `whisper_weights`, `whisper_hf_model` |
+| `m87` | `m87_uvfits` |
+| `eagle3`, `dflash_window_vjp` | `source` (the pinned upstream Python file for that folder) |
+| `qwen_frozen_gate` | `source`, `opt`, `weights`, `gsm8k`, `no_robots` |
+| `fla_norm`, `liger_swiglu` | `opt` (the workload's Enzyme optimizer executable) |
+| `flex_attention_jvp`, `gated_delta_jvp`, `gradbench_lse` | `rcm`, `fla`, `gradbench`, respectively |
+| `qwen_gdn_sensitivity` | `qwen_weights` |
+| `meanflow_rope` | `imeanflow`, `imeanflow_checkpoint` |
+| `mixed_rope` | `rope_vit`, `rope_checkpoint`, `rope_image` |
 
 ## Workloads
 

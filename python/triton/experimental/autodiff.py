@@ -52,6 +52,13 @@ class _DiffSpec:
     tensor_shape: tuple[int, ...] | None
     keep_temps: bool
     pass_pipeline: str | None = None
+    stages: tuple[str, ...] | None = None
+
+    @property
+    def ttir_stages(self) -> tuple[str, ...]:
+        if self.stages is not None:
+            return self.stages
+        return ("differentiate",) if self.pass_pipeline is not None else ("optimize", "differentiate", "optimize")
 
     @property
     def pipeline(self) -> str:
@@ -60,7 +67,7 @@ class _DiffSpec:
     @property
     def key_material(self) -> str:
         return repr((self.mode, self.arg_names, self.arg_activities, self.runtime_arg_names, self.enzyme_version,
-                     self.tensor_shape, self.keep_temps, self.pass_pipeline))
+                     self.tensor_shape, self.keep_temps, self.pipeline, self.ttir_stages))
 
 
 def _load_enzyme():
@@ -261,13 +268,15 @@ def _optimize_ttir(mod):
 
 
 def _differentiate_ttir_module(mod, spec: _DiffSpec):
-    if spec.pass_pipeline is not None:
-        return _run_enzyme(mod, spec)
-    _optimize_ttir(mod)
-    derivative = _run_enzyme(mod, spec)
-    # The extracted derivative is public, so symbol DCE preserves its entry.
-    _optimize_ttir(derivative)
-    return derivative
+    for stage in spec.ttir_stages:
+        if stage == "differentiate":
+            # Extraction inside _run_enzyme makes the derivative the public entry.
+            mod = _run_enzyme(mod, spec)
+        elif stage == "optimize":
+            _optimize_ttir(mod)
+        else:
+            raise ValueError(f"Unknown TTIR stage {stage!r}")
+    return mod
 
 
 def _run_enzyme(mod, spec: _DiffSpec):
@@ -405,8 +414,9 @@ def _normalize_activities(arg_activities: Iterable[str | None] | None) -> tuple[
 
 class _AutodiffKernel:
 
-    def __init__(self, kernel, *, mode: str, arg_activities: Iterable[str | None] | None,
-                 tensor_shape: int | Sequence[int] | None, keep_temps: bool, pass_pipeline: str | None):
+    def __init__(self, kernel, *, mode: str = _REVERSE_MODE, arg_activities: Iterable[str | None] | None = None,
+                 tensor_shape: int | Sequence[int] | None = None, keep_temps: bool = False, pass_pipeline: str | None = None,
+                 stages: tuple[str, ...] | None = None):
         self._kernel = kernel
         if mode not in (_FORWARD_MODE, _REVERSE_MODE):
             raise ValueError(f"Unsupported Triton autodiff mode {mode!r}. "
@@ -417,6 +427,7 @@ class _AutodiffKernel:
                 raise TypeError("pass_pipeline must be an MLIR pass pipeline string")
             if pass_pipeline.count(_WRAP) != 1:
                 raise ValueError(f"pass_pipeline must contain exactly one {_WRAP}")
+        self._stages = stages
         self._pass_pipeline = pass_pipeline
         self._configured_arg_activities = _normalize_activities(arg_activities)
         if isinstance(tensor_shape, int):
@@ -523,6 +534,7 @@ class _AutodiffKernel:
             tensor_shape=self._tensor_shape,
             keep_temps=self._keep_temps,
             pass_pipeline=self._pass_pipeline,
+            stages=self._stages,
         )
 
         with _autodiff_pipeline(spec):

@@ -138,6 +138,11 @@ def test_reverse_autodiff_module_and_launcher_signature():
     assert options == ("infn=kernel outfn=revdiffekernel argTys=enzyme_dup,enzyme_const,enzyme_dup "
                        "mode=ReverseModeCombined")
     assert _pipeline_cache_key(spec) != _pipeline_cache_key(replace(spec, mode="ForwardMode"))
+    # The normal cache keys the schedule that actually runs. A benchmark compiling
+    # that same schedule should share its executable with an ordinary AD launch.
+    assert _pipeline_cache_key(spec) == _pipeline_cache_key(replace(spec, stages=spec.ttir_stages))
+    placements = [("differentiate",), ("optimize", "differentiate"), ("differentiate", "optimize"), spec.ttir_stages]
+    assert len({_pipeline_cache_key(replace(spec, stages=stages)) for stages in placements}) == 4
     # An explicit Enzyme-only pipeline bypasses the native TTIR optimizer.
     assert _pipeline_cache_key(spec) != _pipeline_cache_key(replace(spec, pass_pipeline=spec.pipeline))
     compiled = SimpleNamespace(src=SimpleNamespace(
