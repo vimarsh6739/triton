@@ -1,0 +1,7 @@
+{
+  "torch": "2.12.0a0+git0d62256",
+  "triton": "3.9.0",
+  "cuda": "12.9",
+  "gpu": "NVIDIA GeForce RTX 5090",
+  "dtype": "torch.float32"
+}
