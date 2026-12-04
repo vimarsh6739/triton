@@ -81,9 +81,10 @@ def softmax(source, output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--softmax", type=Path, required=True)
-    parser.add_argument("--recurrence", type=Path, required=True)
+    parser.add_argument("--recurrence", type=Path, help="optional recurrence samples from Enzyme-JAX")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    recurrence(args.recurrence, args.output)
+    if args.recurrence:
+        recurrence(args.recurrence, args.output)
     softmax(args.softmax, args.output)
