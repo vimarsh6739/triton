@@ -247,7 +247,7 @@ def _differentiate_ttir_module(mod, spec: _DiffSpec):
     enzyme_call = _load_enzyme()
     pipeline = f"enzyme-wrap{{{pass_arg}}},canonicalize"
     if spec.mode == _REVERSE_MODE:
-        pipeline += ",remove-unnecessary-enzyme-ops,canonicalize"
+        pipeline = f"loop-invariant-code-motion,{pipeline},remove-unnecessary-enzyme-ops,canonicalize,cse"
     try:
         _, output = enzyme_call.run_pass_pipeline([], wrapper, pipeline)
     except ValueError as exc:

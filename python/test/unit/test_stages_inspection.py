@@ -222,6 +222,59 @@ def test_autodiff_compile(mode, fresh_triton_cache):
     assert "enzyme." not in ttir
 
 
+@pytest.mark.skipif(not _has_enzyme(), reason="Enzyme-JAX is required for Triton autodiff")
+def test_reverse_autodiff_reuses_softmax_division(fresh_triton_cache):
+    from triton.backends.compiler import GPUTarget
+    from triton.compiler import ASTSource
+
+    @triton.jit
+    def weighted_sum(q, k, v, out, BLOCK: tl.constexpr):
+        i = tl.arange(0, BLOCK)
+        prob = tl.softmax(tl.load(q) * tl.load(k + i))
+        tl.store(out, tl.sum(prob * tl.load(v + i), axis=0))
+
+    pointers = ("q", "k", "v", "out")
+    source = ASTSource(weighted_sum, signature=dict.fromkeys(pointers, "*fp32"), constexprs={"BLOCK": 16})
+    spec = _DiffSpec("ReverseModeCombined", tuple(weighted_sum.arg_names),
+                     ("enzyme_dup", "enzyme_const", "enzyme_const", "enzyme_dup", "enzyme_const"),
+                     pointers, _enzyme_version(), None, False)
+    with _autodiff_pipeline(spec):
+        ttir = triton.compile(source, target=GPUTarget("cuda", 80, 32)).asm["ttir"]
+    divisions = [line.split("arith.divf ")[1].split(" :")[0] for line in ttir.splitlines() if "arith.divf " in line]
+    assert len(divisions) == len(set(divisions))
+
+
+@pytest.mark.skipif(not is_cuda(), reason="CUDA is required")
+@pytest.mark.skipif(not _has_enzyme(), reason="Enzyme-JAX is required for Triton autodiff")
+def test_reverse_autodiff_hoists_shared_projection(fresh_triton_cache):
+    @triton.jit
+    def cell(w, x, out, decay, steps, BLOCK: tl.constexpr):
+        i = tl.arange(0, BLOCK)
+        weight = tl.load(w + i)
+        feature = tl.load(x + i)
+        state = 0.0
+        for _ in range(steps):
+            state = decay * state + tl.sum(weight * feature, axis=0)
+        tl.store(out, state)
+
+    device = triton.runtime.driver.active.get_active_torch_device()
+    w = torch.linspace(0.25, 1, 128, device=device)
+    x = torch.linspace(-0.5, 1, 128, device=device)
+    decay, steps = 0.875, 13
+    factor = (1 - decay**steps) / (1 - decay)
+    out = torch.empty(1, device=device)
+    dw = torch.zeros_like(w)
+    seed = torch.full_like(out, -0.5)
+    compiled = autodiff(cell)[(1,)](Duplicated(w, dw), Const(x), Duplicated(out, seed), Const(decay),
+                                    Const(steps), BLOCK=128)
+    torch.testing.assert_close(out, (torch.dot(w, x) * factor).reshape(1))
+    torch.testing.assert_close(dw, -0.5 * factor * x)
+    torch.testing.assert_close(seed, torch.zeros_like(seed))
+    # After hoisting, the recurrence carries scalar state in both directions.
+    loops = [line for line in compiled.asm["ttir"].splitlines() if "scf.for " in line]
+    assert loops and all("tensor<128xf32>" not in line for line in loops)
+
+
 @pytest.mark.skipif(not is_cuda(), reason="CUDA is required")
 @pytest.mark.skipif(not _has_enzyme(), reason="Enzyme-JAX is required for Triton autodiff")
 @pytest.mark.parametrize("constant_y", [False, True])
