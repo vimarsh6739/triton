@@ -24,6 +24,18 @@ The current frontend cannot lower the three dynamic `memref.alloc` loop tapes fr
 
 The handwritten alignment is 69 source lines across `dtw_kernel`, `dtw_cuda` and `backtrace`. The demo's full alignment module is 92, including both schedules and the written MLIR loop. These counts include decorators and function docstrings and exclude imports, the module docstring, comments and blank lines. The demo removes the separate traceback rule. The schedule accounts for the extra code.
 
+## Time to return word boundaries
+
+| Complete word-timestamp stage, RTX 5090 with tiny.en | Whisper CUDA | TTIR AD |
+| --- | ---: | ---: |
+| JFK, 22 words | 7.856 ms | 7.886 ms |
+| LibriSpeech 1272-128104-0001, 10 words | 7.511 ms | 7.448 ms |
+| All nine recordings, 219 words | 78.366 ms | 78.848 ms |
+
+These are medians of 60 paired rounds. For the nine-clip total we summed the timestamp calls in each round before taking the median. The generated path saved 0.063 ms on the 10-word recording. Across the full set it took 0.482 ms longer, about 0.6%.
+
+We captured the actual inputs to `add_word_timestamps` during normal transcription and called it again with the same audio features and decoded tokens. Timing includes the model call that obtains cross-attention, alignment and word-boundary processing. Audio loading and transcript decoding happen before the timer. We warmed up both paths, alternated which method went first in a balanced random order, synchronized the GPU around each call, and compared every returned word, start and end. The run used four CPU threads. [Paired samples](rtx5090-word-timestamps.csv) · [Timing script](time_word_timestamps.py)
+
 ## Reproduce
 
 Use a CUDA environment with this Triton branch, PyTorch, ffmpeg and the Enzyme-JAX extension built with Triton support. These commands run from this benchmark directory. [Enzyme-JAX extension](https://github.com/vimarsh6739/Enzyme-JAX/pull/5)
@@ -42,5 +54,7 @@ For the eight additional recordings, download the pinned shard and run the corpu
 ```sh
 curl -fL https://huggingface.co/datasets/hf-internal-testing/librispeech_asr_dummy/resolve/5be91486e11a2d616f4ec5db8d3fd248585ac07a/clean/validation-00000-of-00001.parquet -o /tmp/whisper-validation.parquet
 python -m pip install duckdb
-python check_librispeech.py /tmp/whisper-validation.parquet
+python check_librispeech.py /tmp/whisper-validation.parquet --audio-dir /tmp/whisper-librispeech
+OMP_NUM_THREADS=4 NUMBA_NUM_THREADS=4 python time_word_timestamps.py \
+  /tmp/whisper-reference/tests/jfk.flac /tmp/whisper-librispeech/*.flac --output word-timestamps.csv
 ```
