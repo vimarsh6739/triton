@@ -30,28 +30,28 @@ Install the reverse-mode Triton frontend at `46f4934ff8` and a Triton-enabled En
 ```sh
 for n in 64 113 128 257; do
   for seed in 23 42; do
-    python benchmark/attention_vjp.py stream-unrolled --batch 2 --heads 8 --n "$n" --seed "$seed" \
+    python benchmarks/attention/attention_vjp.py stream-unrolled --batch 2 --heads 8 --n "$n" --seed "$seed" \
       --timings timing.csv --csv checks.csv --resources resources.csv
   done
 done
 for case in tile stream-unrolled; do
   for n in 37 113; do
     for mask in --causal --no-causal; do
-      python benchmark/attention_vjp.py "$case" --n "$n" "$mask" --seed 105 --csv checks.csv
-      python benchmark/attention_vjp.py "$case" --n "$n" "$mask" --seed 105 --prefix-seed --csv checks.csv
+      python benchmarks/attention/attention_vjp.py "$case" --n "$n" "$mask" --seed 105 --csv checks.csv
+      python benchmarks/attention/attention_vjp.py "$case" --n "$n" "$mask" --seed 105 --prefix-seed --csv checks.csv
     done
   done
 done
-python benchmark/attention_vjp.py stream-rolled --n 31 --csv checks.csv
-python benchmark/plot_attention_vjp.py timing.csv latency.png
+python benchmarks/attention/attention_vjp.py stream-rolled --n 31 --csv checks.csv
+python benchmarks/attention/plot_attention_vjp.py timing.csv latency.png
 ```
 
 The following commands reproduce the three parser failures and retain the extracted Enzyme IR under `TMPDIR`.
 
 ```sh
-python benchmark/attention_vjp.py stream-rolled --n 33 --keep-temps
-python benchmark/attention_vjp.py tutorial --causal --keep-temps
-python benchmark/attention_vjp.py tutorial --no-causal --keep-temps
+python benchmarks/attention/attention_vjp.py stream-rolled --n 33 --keep-temps
+python benchmarks/attention/attention_vjp.py tutorial --causal --keep-temps
+python benchmarks/attention/attention_vjp.py tutorial --no-causal --keep-temps
 ```
 
 ## Scheduling the same rolled TTIR
@@ -72,11 +72,11 @@ The shape wrapper calls the tutorial directly. In the final row an optional inte
 ```sh
 for seed in 23 42; do
   for n in 64 128; do
-    python benchmark/attention_vjp.py tutorial-query-blocks --batch 2 --heads 8 --n "$n" --seed "$seed" --csv schedule-checks.csv --resources schedule-resources.csv
+    python benchmarks/attention/attention_vjp.py tutorial-query-blocks --batch 2 --heads 8 --n "$n" --seed "$seed" --csv schedule-checks.csv --resources schedule-resources.csv
   done
-  python benchmark/attention_vjp.py tutorial-pre-ad --no-causal --batch 2 --heads 8 --n 128 --seed "$seed" --csv schedule-checks.csv --resources schedule-resources.csv
-  python benchmark/attention_vjp.py stream-pre-ad --batch 2 --heads 8 --n 33 --seed "$seed" --csv schedule-checks.csv --resources schedule-resources.csv
-  python benchmark/attention_vjp.py stream-pre-ad --batch 2 --heads 8 --n 113 --seed "$seed" --csv schedule-checks.csv --resources schedule-resources.csv --timings schedule-timing.csv
+  python benchmarks/attention/attention_vjp.py tutorial-pre-ad --no-causal --batch 2 --heads 8 --n 128 --seed "$seed" --csv schedule-checks.csv --resources schedule-resources.csv
+  python benchmarks/attention/attention_vjp.py stream-pre-ad --batch 2 --heads 8 --n 33 --seed "$seed" --csv schedule-checks.csv --resources schedule-resources.csv
+  python benchmarks/attention/attention_vjp.py stream-pre-ad --batch 2 --heads 8 --n 113 --seed "$seed" --csv schedule-checks.csv --resources schedule-resources.csv --timings schedule-timing.csv
 done
 ```
 
