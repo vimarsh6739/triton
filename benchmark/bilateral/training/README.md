@@ -36,3 +36,18 @@ python -m training.fit /tmp/identity.npz /tmp/hdrnet-input.png /tmp/identity-fit
 ```
 
 The pinned LOL archive’s SHA-256 is `419fddc48958cd0f5599939ee0248852a37ceb8bb738c9b9525e95b25a89de9a`. `training.export` verifies the three checkpoint files before reading their weights. `environment.json` records hashes of both input photographs, the runtime and predictor errors. `checks.csv` gives individual parameter errors. `loss.csv` contains every training loss and `timings.csv` records each full-job wall time.
+## One epoch on all of LoL
+
+We also trained the released HDRNet model on every one of LoL's 485 low/normal-light training pairs at the original 400 × 600 resolution. Each update uses a different photograph and updates all 482,080 parameters. After the last update we evaluate the 15 untouched test pairs. The published training and test image identifiers are disjoint. [LoL dataset and paper](https://daooshee.github.io/BMVC2018website/)
+
+Across seven paired runs, the median time from the first host-to-device transfer through the held-out scores was **1.202 s compiled PyTorch, 1.117 s TTIR AD and 0.941 s tuned CUDA**. TTIR AD finished ahead of PyTorch in six of seven rounds. CUDA finished ahead of AD in all seven. Each method reached 17.80–18.38 dB mean per-image test PSNR over three training orders, up from 7.83 dB pretrained. The largest within-round difference between methods was 0.0019 dB. Scores use RGB in [0,1], unclipped model predictions, and per-image MSE.
+
+Each round restores the common checkpoint and starts a fresh Adam optimizer with learning rate 0.0001. The timed job includes normalization and transfers from pinned host memory, the complete learned predictor and guide, the bilateral transform, loss, backward, 485 optimizer updates, and final evaluation. PNG decoding and low-resolution input preparation took 4.98 s once before the runs. Compilation and that common input preparation are outside the paired timings. As in the single-photo comparison, the learned guide runs in native PyTorch for all methods.
+
+After preparing the checkpoint and LoL archive above, run this from `benchmark/bilateral` in the same environment as `training.fit`.
+
+```sh
+python -m training.lol_epoch /tmp/lol.npz /tmp/lol_dataset.zip /tmp/lol-epoch.csv
+```
+
+[All paired times, mean squared errors and PSNRs](results/lol-epoch.csv)
