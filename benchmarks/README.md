@@ -2,7 +2,7 @@
 
 ## Artifact evaluation
 
-Start in `benchmarks/` with a CUDA GPU, CUDA PyTorch, the Triton AD frontend and its Triton-enabled Enzyme-JAX extension. The [frontend source](https://github.com/vimarsh6739/triton/tree/03bead828c7dbf4c6b478449eb27fcab6c8bc352) and [extension build instructions](https://github.com/vimarsh6739/Enzyme-JAX/tree/16fbcf7708393502d86a72c851e047c11554b303#building-from-source) are pinned for reference.
+Start in `benchmarks/` with a CUDA GPU, CUDA PyTorch, Triton built from this checkout, and a Triton-enabled Enzyme-JAX extension. This evaluates the [reverse AD pipeline at the benchmark revision](../python/triton/experimental/autodiff.py). Workloads that use additional compiler features list their own frontend revisions. [Enzyme-JAX extension build instructions](https://github.com/vimarsh6739/Enzyme-JAX/tree/16fbcf7708393502d86a72c851e047c11554b303#building-from-source)
 
 ```sh
 run=$(mktemp -d)
