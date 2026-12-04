@@ -7,7 +7,7 @@ import torch
 import triton
 from fla.ops.kda import chunk_kda
 
-from kernels import paired_forward, saved_pullback
+from kernels import normalize_pair, saved_pullback
 
 
 class NormalizeQK(torch.autograd.Function):
@@ -15,18 +15,11 @@ class NormalizeQK(torch.autograd.Function):
     def forward(ctx, q, k, opt):
         if q.shape != k.shape or q.dtype != torch.bfloat16 or not (q.is_contiguous() and k.is_contiguous()):
             raise ValueError("This fixture expects matching contiguous BF16 Q/K")
-        width = q.shape[-1]
-        rows = q.numel() // width
         ctx.bt, ctx.warps = 16, 4
-        qs, ks = torch.empty_like(q), torch.empty_like(k)
-        qr = torch.empty(q.shape[:-1], device=q.device, dtype=torch.float32)
-        kr = torch.empty_like(qr)
-        grid = (triton.cdiv(rows, ctx.bt), 2)
-        paired_forward[grid](q, k, qs, ks, qr, kr, 1e-6, rows, width, triton.next_power_of_2(width), ctx.bt,
-                             num_warps=ctx.warps)
-        ctx.save_for_backward(qs, ks, qr, kr)
+        ys, rs = normalize_pair(q, k, 1e-6, ctx.bt, ctx.warps)
+        ctx.save_for_backward(*ys, *rs)
         ctx.opt = opt
-        return qs, ks
+        return ys
 
     @staticmethod
     def backward(ctx, dq, dk):

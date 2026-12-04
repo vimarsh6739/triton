@@ -10,7 +10,7 @@ import triton
 from fla.modules.norm.l2norm import l2norm_bwd, l2norm_fwd, l2norm_fwd_kernel_row
 from triton.experimental import autodiff, Const, Duplicated
 
-from kernels import fla_forward, paired_forward, paired_backward, saved_pullback
+from kernels import fla_forward, normalize_pair, paired_backward, saved_pullback
 
 EPS = 1e-6
 DTYPE = {torch.bfloat16: 'bf16', torch.float16: 'fp16', torch.float32: 'fp32'}
@@ -39,11 +39,9 @@ def run(method, xs, seeds, bt, warps, opt):
                     autodiff(l2norm_fwd_kernel_row.fn)[(rows,)](*args, Const(width), BD=bd, num_warps=warps)
                 grads.append(dx)
     else:
-        ys = [torch.empty_like(x) for x in xs]
-        rs = [torch.empty(x.shape[:-1], device=x.device, dtype=torch.float32) for x in xs]
+        ys, rs = normalize_pair(q, k, EPS, bt, warps)
         grads = [torch.empty_like(x) for x in xs]
         grid = (triton.cdiv(rows, bt), 2)
-        paired_forward[grid](*xs, *ys, *rs, EPS, rows, width, bd, bt, num_warps=warps)
         if method == 'paired-fla':
             paired_backward[grid](*ys, *rs, *seeds, *grads, EPS, rows, width, bd, bt, num_warps=warps)
         elif method in ('paired-ad', 'paired-ad-finite', 'paired-ad-fold'):
