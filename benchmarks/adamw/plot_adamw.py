@@ -12,10 +12,14 @@ import matplotlib.pyplot as plt
 
 def summarize(folder):
     rows = []
-    for path in sorted(folder.glob("*.csv.gz")):
+    for path in sorted([*folder.glob("*.csv"), *folder.glob("*.csv.gz")]):
         groups = defaultdict(list)
-        with gzip.open(path, "rt", newline="") as f:
-            for raw in csv.DictReader(f):
+        opener = gzip.open if path.suffix == ".gz" else open
+        with opener(path, "rt", newline="") as f:
+            records = csv.DictReader(f)
+            if not records.fieldnames or "ttir_atomics" not in records.fieldnames:
+                continue
+            for raw in records:
                 groups[tuple(raw[key] for key in ("n", "mode", "implementation", "block", "warps"))].append(raw)
         for (n, mode, impl, block, warps), group in groups.items():
             times = [float(r["us"]) for r in group]
@@ -47,7 +51,10 @@ def main():
                                     ("vjp_g", "full_projected", "Full VJP projected to dg", "s", "--")])
     ]:
         for mode, impl, label, marker, line in series:
-            points = [r for r in config if r["run"] == run and r["mode"] == mode and r["impl"] == impl]
+            series_rows = [r for r in config if r["mode"] == mode and r["impl"] == impl]
+            points = [r for r in series_rows if r["run"] == run]
+            if not points and run == "projection":
+                points = [r for r in series_rows if r["run"] == "sweep"]
             x = [r["n"] for r in points]
             ax.plot(x, [r["median_us"] for r in points], marker=marker, ls=line, label=label)
             ax.fill_between(x, [r["q25_us"] for r in points], [r["q75_us"] for r in points], alpha=.14)
@@ -56,7 +63,7 @@ def main():
         ax.legend(fontsize=8)
     full.set_title("All optimizer state active")
     projected.set_title("Training-gradient pullback")
-    fig.suptitle("AdamW on RTX 5090 · FP32 · block 256, four warps", fontsize=12)
+    fig.suptitle("AdamW · FP32 · block 256, four warps", fontsize=12)
     fig.savefig(args.directory / "adamw.png", dpi=200)
 
 

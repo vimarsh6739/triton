@@ -1,5 +1,8 @@
 """One out-of-place AdamW update and its hand-differentiated counterparts."""
 
+import torch
+from torch.optim.adamw import adamw as torch_adamw
+
 import triton
 import triton.language as tl
 
@@ -12,6 +15,16 @@ WD = tl.constexpr(1e-2)
 EPS = tl.constexpr(1e-8)
 BC1 = tl.constexpr(1 - 0.9**32)
 BC2 = tl.constexpr(1 - 0.999**32)
+
+
+def torch_step(p, g, m, v):
+    """Run PyTorch's 32nd AdamW update while leaving the input state intact."""
+    p, m, v = p.clone(), m.clone(), v.clone()
+    step_count = torch.tensor(31., dtype=p.dtype)
+    torch_adamw([p], [g], [m], [v], [], [step_count], foreach=False, fused=False,
+                amsgrad=False, beta1=0.9, beta2=0.999, lr=3e-3, weight_decay=1e-2,
+                eps=1e-8, maximize=False)
+    return p, m, v
 
 
 @triton.jit
