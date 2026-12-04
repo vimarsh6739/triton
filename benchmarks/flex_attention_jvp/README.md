@@ -7,7 +7,6 @@ Run from this directory with CUDA PyTorch, Triton AD and a matching Enzyme-JAX e
 ```sh
 git clone https://github.com/NVlabs/rcm.git /tmp/rcm
 git -C /tmp/rcm checkout ed3cb14dd936f92cdc9f9381af7369991509b41f
-python probe.py
 python tune.py /tmp/flex-tiles.csv
 TRITON_CACHE_AUTOTUNING=1 python benchmark.py --rcm /tmp/rcm --output /tmp/flex-results
 python code_comparison.py --rcm /tmp/rcm --results /tmp/flex-results --plot /tmp/flex-code.png
