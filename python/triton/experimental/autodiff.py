@@ -260,6 +260,18 @@ def _write_temp_mlir(text: str, prefix: str) -> str:
         return handle.name
 
 
+def _enzyme_pass_pipeline(spec: _DiffSpec, pass_arg: str) -> str:
+    wrap = f"enzyme-wrap{{{pass_arg}}},canonicalize"
+    if spec.mode != _REVERSE_MODE:
+        return wrap
+    reverse = f"{wrap},remove-unnecessary-enzyme-ops,canonicalize"
+    if spec.pre_ad is not None or spec.post_ad is not None:
+        return reverse
+    # Hoist shared primal work before its pullback is built. CSE then sees the
+    # complete derivative, including repeated expressions introduced by Enzyme.
+    return f"loop-invariant-code-motion,{reverse},cse"
+
+
 def _differentiate_ttir_module(mod, spec: _DiffSpec):
     from triton._C.libtriton import ir  # pyright: ignore[reportAttributeAccessIssue]
 
@@ -275,9 +287,7 @@ def _differentiate_ttir_module(mod, spec: _DiffSpec):
     if spec.keep_temps:
         _write_temp_mlir(wrapper, "triton-enzyme-in-")
     enzyme_call = _load_enzyme()
-    pipeline = f"enzyme-wrap{{{pass_arg}}},canonicalize"
-    if spec.mode == _REVERSE_MODE:
-        pipeline += ",remove-unnecessary-enzyme-ops,canonicalize"
+    pipeline = _enzyme_pass_pipeline(spec, pass_arg)
     try:
         with _schedule_pipeline(spec.pre_ad) as pre:
             if pre:
@@ -577,6 +587,8 @@ def autodiff(kernel=None, *, mode: str = _REVERSE_MODE, arg_activities: Iterable
     Use ``Const(value)`` for scalar arguments and inactive pointers in reverse mode.
     Use ``pre_ad`` and ``post_ad`` to run an Enzyme-JAX pass pipeline (str) or
     a Transform dialect module (TTIRTransform) on the primal or derivative TTIR.
+    Reverse mode uses LICM before AD and CSE afterward when both schedules are
+    omitted. Supplying either schedule overrides these defaults.
     """
 
     def decorator(fn):

@@ -265,6 +265,31 @@ def test_autodiff_compile(mode, scheduled, fresh_triton_cache):
     assert "enzyme." not in ttir
 
 
+@pytest.mark.skipif(not _has_enzyme(), reason="Enzyme-JAX is required for Triton autodiff")
+def test_reverse_autodiff_eliminates_duplicate_division(fresh_triton_cache):
+    from triton.backends.compiler import GPUTarget
+    from triton.compiler import ASTSource
+
+    @triton.jit
+    def weighted_sum(q, k, v, out, BLOCK: tl.constexpr):
+        i = tl.arange(0, BLOCK)
+        prob = tl.softmax(tl.load(q) * tl.load(k + i))
+        tl.store(out, tl.sum(prob * tl.load(v + i), axis=0))
+
+    source = ASTSource(weighted_sum, signature=dict.fromkeys(("q", "k", "v", "out"), "*fp32"), constexprs={"BLOCK": 16})
+    spec = _DiffSpec("ReverseModeCombined", tuple(weighted_sum.arg_names),
+                     ("enzyme_dup", "enzyme_const", "enzyme_const", "enzyme_dup", "enzyme_const"),
+                     ("q", "k", "v", "out"), _enzyme_version(), None, False)
+    divisions = []
+    # The pullback contains two identical divisions until post-AD CSE runs.
+    # An explicitly empty schedule provides the original required-only pipeline.
+    for variant in (replace(spec, pre_ad=""), spec, replace(spec, post_ad="cse")):
+        with _autodiff_pipeline(variant):
+            result = triton.compile(source, target=GPUTarget("cuda", 80, 32))
+        divisions.append(result.asm["ttir"].count("arith.divf"))
+    assert divisions[0] > divisions[1] == divisions[2]
+
+
 @pytest.mark.skipif(not is_cuda(), reason="CUDA is required")
 @pytest.mark.skipif(not _has_enzyme(), reason="Enzyme-JAX is required for Triton autodiff")
 @pytest.mark.parametrize("constant_y", [False, True])
@@ -436,10 +461,10 @@ def test_reverse_autodiff_projection_hoisting(fresh_triton_cache):
     decay, steps = 0.875, 13
     factor = (1 - decay**steps) / (1 - decay)
     outputs = []
-    for before in [None, "loop-invariant-code-motion", None]:
+    for before, after in [(None, "cse"), ("loop-invariant-code-motion", "cse"), (None, "cse"), (None, None)]:
         dw.zero_()
         seed.fill_(-0.5)
-        compiled = autodiff(cell, pre_ad=before, post_ad="cse")[(1,)](
+        compiled = autodiff(cell, pre_ad=before, post_ad=after)[(1,)](
             Duplicated(w, dw), Const(x), Duplicated(out, seed), Const(decay), Const(steps), BLOCK=128)
         torch.testing.assert_close(dw, -0.5 * factor * x)
         torch.testing.assert_close(out, (torch.dot(w, x) * factor).reshape(1))
@@ -450,3 +475,4 @@ def test_reverse_autodiff_projection_hoisting(fresh_triton_cache):
     loops = [[line for line in kernel.asm["ttir"].splitlines() if "scf.for " in line] for kernel in outputs]
     assert "tensor<128xf32>" in loops[0][-1]
     assert "tensor<128xf32>" not in loops[1][-1]
+    assert "tensor<128xf32>" not in loops[3][-1]
