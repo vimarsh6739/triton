@@ -5,6 +5,15 @@ from triton.experimental import Duplicated, autodiff
 from softmax import softmax
 
 
+def softmax_pipeline(mode, schedule):
+    pipeline = "enzyme-wrap{...},canonicalize,remove-unnecessary-enzyme-ops,canonicalize,cse"
+    if schedule:
+        # Forward mode embeds the primal TTIR inside the call wrapper.
+        pre = f"enzymexla_tt_ext.module(builtin.module({schedule}))" if mode == "ForwardMode" else schedule
+        pipeline = f"{pre},{pipeline}"
+    return pipeline
+
+
 def main():
     torch.manual_seed(8)
     x = torch.randn(64, 127, device="cuda")
@@ -16,12 +25,7 @@ def main():
             y = torch.full_like(x, float("nan"))
             dx = u.clone() if mode == "ForwardMode" else torch.zeros_like(x)
             dy = torch.full_like(x, float("nan")) if mode == "ForwardMode" else u.clone()
-            pipeline = "enzyme-wrap{...},canonicalize,remove-unnecessary-enzyme-ops,canonicalize,cse"
-            if schedule:
-                # Forward mode embeds the primal TTIR inside the call wrapper.
-                pre = f"enzymexla_tt_ext.module(builtin.module({schedule}))" if mode == "ForwardMode" else schedule
-                pipeline = f"{pre},{pipeline}"
-            diff = autodiff(softmax, mode=mode, pass_pipeline=pipeline)
+            diff = autodiff(softmax, mode=mode, pass_pipeline=softmax_pipeline(mode, schedule))
             compiled = diff[(64,)](Duplicated(x, dx), Duplicated(y, dy), COLS=127, TILE=128, num_warps=4)
             reductions = compiled.asm["ttir"].count('"tt.reduce"')
             assert reductions == expected, (mode, schedule, reductions)

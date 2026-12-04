@@ -46,7 +46,7 @@ def event_samples(launch, prepare, repeats):
     return samples
 
 
-def run_size(n, opts, writer):
+def run_size(n, opts, writer, *, forward=fwddiff, reverse=autodiff, implementations=None):
     torch.manual_seed(opts.seed)
     p, g, m = (torch.randn(n, device="cuda") for _ in range(3))
     v = torch.rand_like(p) + 1e-3
@@ -68,11 +68,11 @@ def run_size(n, opts, writer):
     selected_seeds = (seeds[0], *zero_shadows[1:])
     ref_dg = pullback(tuple(s.double() for s in selected_seeds))[1] + initial_grads[1]
 
-    modes = (("primal", "triton", step), ("jvp", "generated", fwddiff(step)), ("jvp", "hand", step_jvp),
-             ("vjp", "generated", autodiff(step)), ("vjp", "hand", step_vjp), ("vjp", "hand_atomic", step_vjp),
-             ("vjp_g", "generated", autodiff(step)), ("vjp_g", "full_projected", autodiff(step)))
+    modes = (("primal", "triton", step), ("jvp", "generated", forward(step)), ("jvp", "hand", step_jvp),
+             ("vjp", "generated", reverse(step)), ("vjp", "hand", step_vjp), ("vjp", "hand_atomic", step_vjp),
+             ("vjp_g", "generated", reverse(step)), ("vjp_g", "full_projected", reverse(step)))
     jobs = [(b, w, mode, impl, kernel) for b in opts.blocks for w in opts.warps for mode, impl, kernel in modes
-            if mode in opts.modes]
+            if mode in opts.modes and (implementations is None or impl in implementations)]
     random.Random(opts.seed + n).shuffle(jobs)
     for block, warps, mode, impl, kernel in jobs:
         buffers = inputs + outputs

@@ -14,7 +14,7 @@ from triton.experimental import Const, Duplicated, autodiff
 from adamw import step, torch_step
 
 
-def validation_hypergradient(x, labels, seed):
+def validation_hypergradient(x, labels, seed, differentiate=autodiff, measure=None):
     generator = torch.Generator().manual_seed(seed)
     order = torch.randperm(len(x), generator=generator)
     train, val = order[256:], order[:256]
@@ -43,32 +43,40 @@ def validation_hypergradient(x, labels, seed):
         return (F.cross_entropy(xb @ param, yb, reduction="none") * w).mean()
 
     train_grad = torch.func.grad(weighted_loss)
-    g, pull_grad = torch.func.vjp(lambda w: train_grad(p, w), weights)
-    p1, m1, v1 = (torch.empty_like(p) for _ in range(3))
-    n = p.numel()
-    grid = (triton.cdiv(n, 128),)
-    step[grid](p, g.contiguous(), m, v, p1, m1, v1, n, BLOCK=128)
-    seed_p = torch.func.grad(lambda w: F.cross_entropy(xv @ w, yv))(p1).contiguous()
-    dg = torch.zeros_like(p)
-    # Only the training-gradient input and the parameter output are active in this pullback.
-    compiled = autodiff(step)[grid](Const(p), Duplicated(g.contiguous(), dg), Const(m), Const(v),
-                                    Duplicated(p1, seed_p), Const(m1), Const(v1), Const(n), BLOCK=128)
-    assert "@revdiffestep(" in compiled.asm["ttir"]
-    assert seed_p.count_nonzero() == 0
-    hypergrad, = pull_grad(dg)
-
-    # Independently differentiate the full scalar objective in FP64. Use the
-    # same rounded checkpoint as the measured kernel.
-    xb64, xv64, p64, m64, v64 = (a.double() for a in (xb, xv, p, m, v))
+    def generated():
+        g, pull_grad = torch.func.vjp(lambda w: train_grad(p, w), weights)
+        p1, m1, v1 = (torch.empty_like(p) for _ in range(3))
+        n = p.numel()
+        grid = (triton.cdiv(n, 128),)
+        step[grid](p, g.contiguous(), m, v, p1, m1, v1, n, BLOCK=128)
+        seed_p = torch.func.grad(lambda w: F.cross_entropy(xv @ w, yv))(p1).contiguous()
+        dg = torch.zeros_like(p)
+        reverse[grid](Const(p), Duplicated(g.contiguous(), dg), Const(m), Const(v),
+                      Duplicated(p1, seed_p), Const(m1), Const(v1), Const(n), BLOCK=128)
+        return pull_grad(dg)[0], seed_p
 
     def meta_loss(w):
+        # Use exactly the rounded checkpoint, in the precision of the requested reference.
+        param, batch_x, valid_x, first, second = (a.to(w.dtype) for a in (p, xb, xv, m, v))
+
         def train_loss(q):
-            losses = F.cross_entropy(xb64 @ q, yb, reduction="none")
+            losses = F.cross_entropy(batch_x @ q, yb, reduction="none")
             return torch.dot(losses, w) / len(w)
 
-        grad = torch.func.grad(train_loss)(p64)
-        updated, _, _ = torch_step(p64, grad, m64, v64)
-        return F.cross_entropy(xv64 @ updated, yv)
+        grad = torch.func.grad(train_loss)(param)
+        updated, _, _ = torch_step(param, grad, first, second)
+        return F.cross_entropy(valid_x @ updated, yv)
+
+    n = p.numel()
+    if differentiate is None:
+        def launch():
+            return torch.func.grad(meta_loss)(weights)
+        hypergrad = launch()
+    else:
+        reverse = differentiate(step)
+        launch = generated
+        hypergrad, consumed = launch()
+        assert consumed.count_nonzero() == 0
 
     w64 = weights.double()
     reference = torch.func.grad(meta_loss)(w64)
@@ -81,6 +89,8 @@ def validation_hypergradient(x, labels, seed):
     finite_difference = (meta_loss(w64 + h * probe) - meta_loss(w64 - h * probe)) / (2 * h)
     directional = hypergrad.double().dot(probe)
     torch.testing.assert_close(directional, finite_difference, rtol=2e-4, atol=2e-9)
+    if measure is not None:
+        return measure(launch)
     return [seed, len(train), len(val), len(batch), n, meta_loss(w64).item(), reference.norm().item(),
             delta.norm().item() / reference.norm().item(), delta.abs().max().item(), directional.item(),
             finite_difference.item()]
