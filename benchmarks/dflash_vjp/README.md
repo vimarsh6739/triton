@@ -1,6 +1,6 @@
 # One-query attention VJP
 
-Each request computes `out = softmax(q * k) @ v` with one scalar query and a fixed row of keys and values. We need the change in the loss with respect to that query. The serving example uses two keys. This benchmark runs 2,048 independent queries at six row widths. [Two-token example](https://github.com/vimarsh6739/triton/pull/24)
+Each request computes `out = softmax(q * k) @ v` with one scalar query and a fixed row of keys and values. We need the change in the loss with respect to that query. The serving example uses two keys. This benchmark runs 2,048 independent queries at six row widths. [Two-token example](../dflash_replay/README.md)
 
 All four kernels write the primal output, add the seeded VJP to an existing query gradient and clear the output seed. The handwritten kernel evaluates `dq += seed * sum(p * (v - out) * k)`. Each row owns its output and query gradient. Previous AD uses an empty scheduling hook to recover the original reverse pipeline. Default AD calls `autodiff(serve)` with no hooks.
 
@@ -36,7 +36,7 @@ Each CUDA graph contains 32 consecutive launches reusing the same queries and K/
 
 ## Reproduce
 
-Run these commands from this branch's root with its Python frontend, a compiled NVIDIA Triton backend and a reverse-enabled Enzyme-JAX extension on the Python path.
+Run from the repository root with the fixed reverse-pipeline frontend at `d3004dd29a`, a compiled NVIDIA Triton backend and a reverse-enabled Enzyme-JAX extension on the Python path. [Measured Triton frontend](https://github.com/vimarsh6739/triton/tree/d3004dd29a69a38c5bbff0d4b351617788e8ad8d)
 
 ```sh
 python benchmarks/dflash_vjp/benchmark.py --detach-shift --csv /tmp/dflash/widths.csv --dump-ir /tmp/dflash/ir
