@@ -1,26 +1,11 @@
-# Forward-mode autodiff runtime benchmarks
+# Forward-mode checks for the Triton tutorials
 
-This directory contains standalone Triton runtime benchmarks based on the
-workloads in tutorials 01 through 06. They own their kernel definitions and do
-not import, parse, or modify anything under `python/tutorials/`.
+Each script launches a JVP of a kernel from the matching python/tutorials file and checks its primal and tangent against PyTorch. The scripts use fixed launch configurations for the autotuned kernels. The tutorial examples and timing sweeps still run when invoked directly.
 
-The benchmark validates both the primal result and its forward derivative
-against PyTorch references. Run one case from the Triton repository root with:
+Use CUDA PyTorch, a built Triton AD frontend, and its matching Triton-enabled Enzyme-JAX extension. Run from the repository root.
 
-```bash
-mamba activate triton-dev
-export PYTHONPATH="$PWD/python"
-python -m pip install /path/to/enzyme_ad-*.whl
-export TRITON_ALWAYS_COMPILE=1
-
+```sh
 python benchmark/01-vector-add.py
-```
-
-Use an Enzyme-JAX wheel built with Triton support for your Python version.
-
-The other workloads are directly runnable in the same way:
-
-```bash
 python benchmark/02-fused-softmax.py
 python benchmark/03-matrix-multiplication.py
 python benchmark/04-low-memory-dropout.py
@@ -28,7 +13,4 @@ python benchmark/05-layer-norm.py
 python benchmark/06-fused-attention.py
 ```
 
-Each script differentiates its kernel with `triton.experimental.fwddiff` and
-validates both primal and tangent outputs against a PyTorch reference. Matmul
-and attention use fixed launch configurations so fwddiff receives a
-`JITFunction` directly rather than an autotuner wrapper.
+The [workload benchmarks](../benchmarks/) exercise differentiated kernels in their application or upstream benchmark harness.

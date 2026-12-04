@@ -5,37 +5,14 @@ import torch
 
 import triton
 import triton.experimental as texp
-import triton.language as tl
 
-from _common import assert_close, check_ir, run
-
-
-DEVICE = triton.runtime.driver.active.get_active_torch_device()
+from _common import assert_close, check_ir, load_tutorial, run
 
 
-@triton.jit
-def _dropout(x_ptr, x_keep_ptr, output_ptr, n_elements, p, BLOCK_SIZE: tl.constexpr):
-    pid = tl.program_id(axis=0)
-    block_start = pid * BLOCK_SIZE
-    offsets = block_start + tl.arange(0, BLOCK_SIZE)
-    mask = offsets < n_elements
-    x = tl.load(x_ptr + offsets, mask=mask)
-    x_keep = tl.load(x_keep_ptr + offsets, mask=mask)
-    output = tl.where(x_keep, x / (1 - p), 0.0)
-    tl.store(output_ptr + offsets, output, mask=mask)
-
-
-@triton.jit
-def _seeded_dropout(x_ptr, output_ptr, n_elements, p, seed, BLOCK_SIZE: tl.constexpr):
-    pid = tl.program_id(axis=0)
-    block_start = pid * BLOCK_SIZE
-    offsets = block_start + tl.arange(0, BLOCK_SIZE)
-    mask = offsets < n_elements
-    x = tl.load(x_ptr + offsets, mask=mask)
-    random = tl.rand(seed, offsets)
-    x_keep = random > p
-    output = tl.where(x_keep, x / (1 - p), 0.0)
-    tl.store(output_ptr + offsets, output, mask=mask)
+tutorial = load_tutorial(__file__)
+DEVICE = tutorial.DEVICE
+_dropout = tutorial._dropout
+_seeded_dropout = tutorial._seeded_dropout
 
 
 def benchmark():
