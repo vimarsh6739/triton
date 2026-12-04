@@ -53,6 +53,37 @@ def use_method(method, model, module):
         yield
 
 
+def load_model(upstream, checkpoint, device):
+    if subprocess.check_output(["git", "-C", upstream, "rev-parse", "HEAD"], text=True).strip() != SOURCE:
+        raise ValueError("Expected the pinned official PyTorch checkout")
+    sys.path.insert(0, str(upstream.resolve()))
+    from imf import iMeanFlow
+    from models import imfDiT
+
+    torch.set_num_threads(4)
+    torch.set_float32_matmul_precision("highest")
+    model = iMeanFlow("imfDiT_B_2").eval().requires_grad_(False)
+    model.load_state_dict(torch.load(checkpoint, map_location="cpu", weights_only=True))
+    model.to(device)
+    model.net.rope_freqs = model.net.rope_freqs.to(device)
+    return model, imfDiT
+
+
+def model_inputs(seed, device):
+    rng = torch.Generator().manual_seed(seed)
+    z = torch.randn((1, 4, 32, 32), generator=rng).to(device)
+    dz = torch.randn(z.shape, generator=rng).to(device)
+    t, r, omega, lo, hi = (z.new_tensor([v]) for v in (0.6, 0.25, 7.5, 0.4, 0.65))
+    return z, dz, t - r, t, omega, lo, hi, torch.tensor([207], device=device)
+
+
+def velocity_jvp(model, z, dz, h, t, omega, lo, hi, label):
+    with forward_ad.dual_level():
+        u, _ = model.u_fn(forward_ad.make_dual(z, dz), t, forward_ad.make_dual(h, torch.ones_like(h)),
+                          omega, lo, hi, label)
+        return forward_ad.unpack_dual(u)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("upstream", type=Path)
@@ -62,18 +93,7 @@ def main():
     parser.add_argument("--rounds", type=int, default=11)
     parser.add_argument("--seeds", type=int, nargs="+", default=[17, 43, 97])
     args = parser.parse_args()
-    if subprocess.check_output(["git", "-C", args.upstream, "rev-parse", "HEAD"], text=True).strip() != SOURCE:
-        raise ValueError("Expected the pinned official PyTorch checkout")
-    sys.path.insert(0, str(args.upstream.resolve()))
-    from imf import iMeanFlow
-    from models import imfDiT
-
-    torch.set_num_threads(4)
-    torch.set_float32_matmul_precision("highest")
-    model = iMeanFlow("imfDiT_B_2").eval().requires_grad_(False)
-    model.load_state_dict(torch.load(args.checkpoint, map_location="cpu", weights_only=True))
-    model.to(args.device)
-    model.net.rope_freqs = model.net.rope_freqs.to(args.device)
+    model, imfDiT = load_model(args.upstream, args.checkpoint, args.device)
     methods = ["released", "corrected"]
     if args.device == "cuda":
         methods += ["hand", "generated"]
@@ -84,25 +104,16 @@ def main():
         writer.writerow(["seed", "method", "round", "ms", "u_relative", "du_relative",
                          "fd1_relative", "fd2_relative", "target_relative"])
         for seed in args.seeds:
-            rng = torch.Generator().manual_seed(seed)
-            z = torch.randn((1, 4, 32, 32), generator=rng).to(args.device)
-            dz = torch.randn(z.shape, generator=rng).to(args.device)
-            t, r, omega, lo, hi = (z.new_tensor([v]) for v in (0.6, 0.25, 7.5, 0.4, 0.65))
-            label = torch.tensor([207], device=args.device)
-            h = t - r
-            dh = torch.ones_like(h)
+            vals = model_inputs(seed, args.device)
+            z, dz, h, t, omega, lo, hi, label = vals
+            evaluate = partial(velocity_jvp, model, *vals)
 
             def primal(z, h):
                 return model.u_fn(z, t, h, omega, lo, hi, label)[0]
 
-            def evaluate():
-                with forward_ad.dual_level():
-                    result = primal(forward_ad.make_dual(z, dz), forward_ad.make_dual(h, dh))
-                    return forward_ad.unpack_dual(result)
-
             with use_method("corrected", model, imfDiT):
                 u_ref, du_ref = evaluate()
-                fd = [(primal(z + step * dz, h + step * dh) - primal(z - step * dz, h - step * dh)) / (2 * step)
+                fd = [(primal(z + step * dz, h + step) - primal(z - step * dz, h - step)) / (2 * step)
                       for step in (0.0005, 0.001)]
             target_ref = u_ref + h * du_ref
             checks = {}

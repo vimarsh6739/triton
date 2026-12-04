@@ -8,8 +8,6 @@ from functools import partial
 from pathlib import Path
 import random
 import statistics
-import subprocess
-import sys
 import time
 from unittest.mock import patch
 
@@ -17,7 +15,7 @@ import torch
 from torch.autograd import forward_ad
 
 from kernels import generated, torch_apply
-from model import SOURCE, relative
+from model import load_model, model_inputs, relative, velocity_jvp
 
 
 @torch.library.custom_op("meanflow_jvp::norm_rope_pair", mutates_args=())
@@ -37,13 +35,6 @@ def fused_norm(x, weight, freq):
     return forward_ad.make_dual(y, dy)
 
 
-def call(model, z, dz, h, t, omega, lo, hi, label):
-    with forward_ad.dual_level():
-        u, _ = model.u_fn(forward_ad.make_dual(z, dz), t, forward_ad.make_dual(h, torch.ones_like(h)),
-                          omega, lo, hi, label)
-        return forward_ad.unpack_dual(u)
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("upstream", type=Path)
@@ -51,18 +42,7 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--rounds", type=int, default=15)
     args = parser.parse_args()
-    if subprocess.check_output(["git", "-C", args.upstream, "rev-parse", "HEAD"], text=True).strip() != SOURCE:
-        raise ValueError("Expected the pinned official PyTorch checkout")
-    sys.path.insert(0, str(args.upstream.resolve()))
-    from imf import iMeanFlow
-    from models import imfDiT
-
-    torch.set_float32_matmul_precision("highest")
-    torch.set_num_threads(4)
-    ref = iMeanFlow("imfDiT_B_2").eval().requires_grad_(False)
-    ref.load_state_dict(torch.load(args.checkpoint, map_location="cpu", weights_only=True))
-    ref.cuda()
-    ref.net.rope_freqs = ref.net.rope_freqs.cuda()
+    ref, imfDiT = load_model(args.upstream, args.checkpoint, "cuda")
     models = {"native": ref, "generated": copy.deepcopy(ref)}
     args.output.mkdir(exist_ok=True, parents=True)
     with ExitStack() as stack, (args.output / "compiled-model.csv").open("w", newline="") as stream:
@@ -76,15 +56,12 @@ def main():
                 for norm in (block.attn.q_norm, block.attn.k_norm):
                     stack.enter_context(patch.object(norm, "forward", partial(op, w=norm.weight, freq=freq)
                                                      if name == "native" else partial(op, weight=norm.weight, freq=freq)))
-            jobs[name] = torch.compile(partial(call, net), fullgraph=True)
+            jobs[name] = torch.compile(partial(velocity_jvp, net), fullgraph=True)
         writer = csv.writer(stream, lineterminator="\n")
         writer.writerow(["seed", "method", "round", "ms", "u_relative", "du_relative"])
         for seed in (17, 43, 97):
-            rng = torch.Generator().manual_seed(seed)
-            z = torch.randn((1, 4, 32, 32), generator=rng).cuda()
-            dz = torch.randn(z.shape, generator=rng).cuda()
-            vals = [z, dz, *[z.new_tensor([v]) for v in (0.35, 0.6, 7.5, 0.4, 0.65)], torch.tensor([207], device="cuda")]
-            eager_u, eager_du = call(ref, *vals)
+            vals = model_inputs(seed, "cuda")
+            eager_u, eager_du = velocity_jvp(ref, *vals)
             errors = {}
             for name, job in jobs.items():
                 u, du = job(*vals)
