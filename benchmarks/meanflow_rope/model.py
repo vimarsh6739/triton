@@ -15,7 +15,7 @@ from unittest.mock import patch
 import torch
 from torch.autograd import forward_ad
 
-from kernels import generated
+from kernels import _apply, generated
 
 
 SOURCE = "04687983e821b3ad01f54f03dc44194a33c20c54"
@@ -31,13 +31,13 @@ def safe_rotation(x, freqs):
 
 
 @contextmanager
-def use_method(method, model, module):
+def use_method(method, model, module, generated_jvp=generated):
     with ExitStack() as stack:
         if method == "corrected":
             stack.enter_context(patch.object(module, "apply_rotary_pos_emb", safe_rotation))
         elif method in ("generated", "hand"):
             freq = torch.view_as_real(model.net.rope_freqs)
-            inner = partial(generated, hand=method == "hand")
+            inner = partial(generated_jvp, hand=method == "hand")
 
             def normalize_rotate(x, *, weight):
                 primal, tangent = forward_ad.unpack_dual(x)
@@ -84,7 +84,7 @@ def velocity_jvp(model, z, dz, h, t, omega, lo, hi, label):
         return forward_ad.unpack_dual(u)
 
 
-def main():
+def main(argv=None, *, timed_methods=None, differentiate=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("upstream", type=Path)
     parser.add_argument("checkpoint", type=Path)
@@ -92,11 +92,14 @@ def main():
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--rounds", type=int, default=11)
     parser.add_argument("--seeds", type=int, nargs="+", default=[17, 43, 97])
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     model, imfDiT = load_model(args.upstream, args.checkpoint, args.device)
     methods = ["released", "corrected"]
     if args.device == "cuda":
         methods += ["hand", "generated"]
+    if timed_methods is not None:
+        methods = timed_methods
+    generated_jvp = generated if differentiate is None else partial(generated, derivative=differentiate(_apply))
     sync = torch.cuda.synchronize if args.device == "cuda" else lambda: None
     args.output.mkdir(exist_ok=True, parents=True)
     with (args.output / "model.csv").open("w", newline="") as stream:
@@ -119,7 +122,7 @@ def main():
             checks = {}
             samples = {name: [] for name in methods}
             for name in methods:
-                with use_method(name, model, imfDiT):
+                with use_method(name, model, imfDiT, generated_jvp):
                     u, du = evaluate()
                     checks[name] = [relative(u, u_ref), relative(du, du_ref), relative(du, fd[0]),
                                     relative(du, fd[1]), relative(u + h * du, target_ref)]
@@ -132,7 +135,7 @@ def main():
             for i in range(args.rounds):
                 random.Random(seed + i).shuffle(order)
                 for name in order:
-                    with use_method(name, model, imfDiT):
+                    with use_method(name, model, imfDiT, generated_jvp):
                         sync()
                         start = time.perf_counter()
                         evaluate()

@@ -8,6 +8,7 @@ from pathlib import Path
 import torch
 
 from flex_jvp import emitted_kernel, make_jvp
+from triton.experimental import fwddiff
 from rcm_control import load_kernel, make_control
 
 
@@ -77,11 +78,15 @@ def capture(launch):
     return graph, result
 
 
-def run(args):
+def run(args, *, case=None):
     outdir = args.output
     outdir.mkdir(parents=True, exist_ok=True)
-    shipped = load_kernel(args.rcm)
-    pruned = load_kernel(args.rcm, query_only=True)
+    run_controls = case is None or case.variant == "original"
+    run_ad = case is None or case.variant != "original"
+    differentiate = fwddiff if case is None else case.fwddiff
+    if run_controls:
+        shipped = load_kernel(args.rcm)
+        pruned = load_kernel(args.rcm, query_only=True)
     cases = {
         "wan-cross": (1560, 512, 12, 128, "q", None),
         "wan-cross-4frames": (6240, 512, 12, 128, "q", None),
@@ -115,48 +120,50 @@ def run(args):
                 expected = oracle(primals, tangents, mod)
                 launches = {}
                 dots = {}
-                kernel = emitted_kernel(
-                    *primals,
-                    score_mod={"relative": relative_bias, "softcap": softcap, None: None}[mod],
-                    tile=(64, 32),
-                )
-                launch, out, compiled = make_jvp(kernel, primals, tangents)
-                launches["flex_ttir"] = launch, out
-                dots["flex_ttir"] = compiled.asm["ttir"].count("tt.dot ")
-                if active == "q":
-                    zeros = tuple(
-                        dx if dx is not None else torch.zeros_like(x) for dx, x in zip(tangents, primals)
+                if run_ad:
+                    kernel = emitted_kernel(
+                        *primals,
+                        score_mod={"relative": relative_bias, "softcap": softcap, None: None}[mod],
+                        tile=(64, 32),
                     )
-                    launch, out, compiled = make_jvp(kernel, primals, zeros)
-                    launches["flex_ttir_zero_buffers"] = launch, out
-                    dots["flex_ttir_zero_buffers"] = compiled.asm["ttir"].count("tt.dot ")
-                    for method, tile in (
-                        ("flex_ttir_query_tile", args.query_tile),
-                        ("flex_ttir_primal_tile", args.primal_tile),
-                    ):
-                        if tile is not None:
-                            candidate = emitted_kernel(*primals, tile=tile)
-                            launch, out, compiled = make_jvp(candidate, primals, tangents)
-                            launches[method] = launch, out
-                            dots[method] = compiled.asm["ttir"].count("tt.dot ")
-                if active == "v":
-                    sdpa = torch.nn.functional.scaled_dot_product_attention
-                    q, k, v = primals
-                    launches["sdpa_twice"] = lambda: (sdpa(q, k, v), sdpa(q, k, tangents[2])), None
-                    launches["rcm_value_specialized"] = make_control(
-                        load_kernel(args.rcm, value_only=True), primals, tangents
-                    )
-                if mod is None:
-                    launches["rcm"] = make_control(shipped, primals, tangents)
+                    launch, out, compiled = make_jvp(kernel, primals, tangents, differentiate=differentiate)
+                    launches["flex_ttir"] = launch, out
+                    dots["flex_ttir"] = compiled.asm["ttir"].count("tt.dot ")
                     if active == "q":
-                        launches["rcm_query_specialized"] = make_control(pruned, primals, tangents)
-                elif mod == "relative":
-                    modified = load_kernel(args.rcm, score_mod=mod)
-                    launches["rcm_score_modified"] = make_control(modified, primals, tangents)
-                dense = torch.compile(
-                    lambda: dense_jvp(primals, tangents, mod), fullgraph=True, dynamic=False
-                )
-                launches["compiled_torch_jvp"] = dense, None
+                        zeros = tuple(
+                            dx if dx is not None else torch.zeros_like(x) for dx, x in zip(tangents, primals)
+                        )
+                        launch, out, compiled = make_jvp(kernel, primals, zeros, differentiate=differentiate)
+                        launches["flex_ttir_zero_buffers"] = launch, out
+                        dots["flex_ttir_zero_buffers"] = compiled.asm["ttir"].count("tt.dot ")
+                        for method, tile in (
+                            ("flex_ttir_query_tile", args.query_tile),
+                            ("flex_ttir_primal_tile", args.primal_tile),
+                        ):
+                            if tile is not None:
+                                candidate = emitted_kernel(*primals, tile=tile)
+                                launch, out, compiled = make_jvp(candidate, primals, tangents, differentiate=differentiate)
+                                launches[method] = launch, out
+                                dots[method] = compiled.asm["ttir"].count("tt.dot ")
+                if run_controls:
+                    if active == "v":
+                        sdpa = torch.nn.functional.scaled_dot_product_attention
+                        q, k, v = primals
+                        launches["sdpa_twice"] = lambda: (sdpa(q, k, v), sdpa(q, k, tangents[2])), None
+                        launches["rcm_value_specialized"] = make_control(
+                            load_kernel(args.rcm, value_only=True), primals, tangents
+                        )
+                    if mod is None:
+                        launches["rcm"] = make_control(shipped, primals, tangents)
+                        if active == "q":
+                            launches["rcm_query_specialized"] = make_control(pruned, primals, tangents)
+                    elif mod == "relative":
+                        modified = load_kernel(args.rcm, score_mod=mod)
+                        launches["rcm_score_modified"] = make_control(modified, primals, tangents)
+                    dense = torch.compile(
+                        lambda: dense_jvp(primals, tangents, mod), fullgraph=True, dynamic=False
+                    )
+                    launches["compiled_torch_jvp"] = dense, None
                 graphs, errors, outputs = {}, {}, {}
                 for method, (launch, out) in launches.items():
                     graph, returned = capture(launch)
@@ -198,9 +205,10 @@ def run(args):
                 stream.flush()
                 print("timed", name, seed, flush=True)
                 del graphs, outputs
+    return args.cases
 
 
-if __name__ == "__main__":
+def main(argv=None, *, case=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--rcm", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
@@ -235,4 +243,8 @@ if __name__ == "__main__":
     )
     p.add_argument("--rounds", type=int, default=11)
     p.add_argument("--replays", type=int, default=12)
-    run(p.parse_args())
+    return run(p.parse_args(argv), case=case)
+
+
+if __name__ == "__main__":
+    main()

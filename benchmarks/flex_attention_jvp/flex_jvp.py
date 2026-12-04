@@ -61,12 +61,12 @@ def emitted_kernel(q, k, v, score_mod=None, tile=None):
     return CapturedForward(op.fn, tuple(args[-3:]), config, extra, args[9])
 
 
-def make_jvp(kernel, primals, tangents):
+def make_jvp(kernel, primals, tangents, *, differentiate=fwddiff):
     y, dy = torch.empty_like(kernel.output), torch.empty_like(kernel.output)
     active = [Duplicated(x, dx) if dx is not None else Const(x) for x, dx in zip(primals, tangents)]
     # This shape is for the synthetic Enzyme wrapper. Inductor sets the real tile
     # extents and strides in the emitted Triton kernel.
-    derivative = fwddiff(kernel.fn, tensor_shape=1)
+    derivative = differentiate(kernel.fn, tensor_shape=1)
 
     def launch():
         return derivative[kernel.grid](

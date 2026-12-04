@@ -91,7 +91,7 @@ def rotary_tile(
 
 
 @lru_cache(None)
-def generated(target, storage, shape):
+def generated(target, storage, shape, pipeline=None):
     from enzyme_ad.jax import enzyme_call
 
     backend = make_backend(target)
@@ -124,12 +124,9 @@ def generated(target, storage, shape):
         f"enzyme-wrap{{infn={name} outfn=rotate_vjp mode=ReverseModeCombined "
         "argTys=enzyme_active,enzyme_active,enzyme_active,enzyme_active,enzyme_const,enzyme_const retTys=enzyme_active,enzyme_active}"
     )
-    deriv_module = run(
-        "module {\n" + body + "\n}",
-        "canonicalize,"
-        + wrap
-        + ",canonicalize,remove-unnecessary-enzyme-ops,canonicalize,cse,strip-debuginfo",
-    )
+    source = "module {\n" + body + "\n}"
+    passes = f"canonicalize,{wrap},canonicalize,remove-unnecessary-enzyme-ops,canonicalize,cse,strip-debuginfo"
+    deriv_module = run(source, passes) if pipeline is None else pipeline.enzyme(source, passes, "rotate_vjp")
     derivative = _find_tt_func(deriv_module, "rotate_vjp")
     locations = "\n".join(line for line in deriv_module.splitlines() if line.startswith("#loc"))
     stub = symbol(wrapper, "vjp_placeholder")
@@ -159,7 +156,7 @@ def forward(x, freq, width, tile=8):
     return out
 
 
-def backward(x, freq, seed, width, method, tile=8):
+def backward(x, freq, seed, width, method, tile=8, *, pipeline=None):
     grid, shape = launch_shape(x, freq, width, tile)
     heads, pairs = freq.shape[1:]
     dx = torch.empty_like(seed)
@@ -167,7 +164,7 @@ def backward(x, freq, seed, width, method, tile=8):
     if method == "ttir":
         target = triton.runtime.driver.active.get_current_target()
         storage = {torch.float32: "*fp32", torch.bfloat16: "*bf16"}[x.dtype]
-        generated(target, storage, shape)[grid](x, freq, seed, dx, partial)
+        generated(target, storage, shape, pipeline)[grid](x, freq, seed, dx, partial)
     else:
         rotary_tile[grid](
             x, freq, seed, dx, partial, *shape, True, True, enable_fp_fusion=False, num_warps=4
@@ -175,7 +172,7 @@ def backward(x, freq, seed, width, method, tile=8):
     return dx, partial.sum(0)
 
 
-def run(x, freq, seed, width, method):
+def run(x, freq, seed, width, method, pipeline=None):
     y = forward(x, freq, width)
-    dx, dfreq = backward(x, freq, seed, width, method)
+    dx, dfreq = backward(x, freq, seed, width, method, pipeline=pipeline)
     return y[0], y[1], dx[0], dx[1], dfreq

@@ -58,7 +58,7 @@ def _hand(X, DX, W, F, Y, DY, N: tl.constexpr, T: tl.constexpr, H: tl.constexpr,
 _forward = fwddiff(_apply)
 
 
-def generated(x, dx, w, freq, *, hand=False, rows=8):
+def generated(x, dx, w, freq, *, hand=False, rows=8, derivative=_forward):
     batch, tokens, heads, width = x.shape
     assert x.dtype == dx.dtype == w.dtype == freq.dtype == torch.float32
     assert x.is_contiguous() and dx.is_contiguous() and w.is_contiguous() and freq.is_contiguous()
@@ -71,7 +71,7 @@ def generated(x, dx, w, freq, *, hand=False, rows=8):
     if hand:
         _hand[grid](x, dx, w, freq, y, dy, **options)
     else:
-        _forward[grid](Duplicated(x, dx), Const(w), Const(freq), Duplicated(y, dy), **options)
+        derivative[grid](Duplicated(x, dx), Const(w), Const(freq), Duplicated(y, dy), **options)
     return y, dy
 
 

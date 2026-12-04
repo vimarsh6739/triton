@@ -9,7 +9,7 @@ import statistics
 
 import torch
 
-from kernels import generated, torch_pair
+from kernels import _apply, generated, torch_pair
 
 
 def capture(fn, args, repeats):
@@ -35,16 +35,21 @@ def capture(fn, args, repeats):
     return sample
 
 
-def main():
+def main(argv=None, *, case=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--rounds", type=int, default=31)
     parser.add_argument("--batches", type=int, nargs="+", default=[1, 8, 32])
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     args.output.mkdir(exist_ok=True, parents=True)
     torch.manual_seed(19)
     compiled = torch.compile(torch_pair, fullgraph=True)
     variants = {"eager": torch_pair, "compiled": compiled, "hand": partial(generated, hand=True), "generated": generated}
+    if case is not None:
+        if case.variant == "original":
+            variants = {"compiled": compiled}
+        else:
+            variants = {"generated": partial(generated, derivative=case.fwddiff(_apply))}
     with (args.output / "kernel.csv").open("w", newline="") as stream:
         writer = csv.writer(stream, lineterminator="\n")
         writer.writerow(["batch", "tokens", "heads", "width", "method", "round", "us", "primal_relative", "jvp_relative"])

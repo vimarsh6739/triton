@@ -1,5 +1,6 @@
 """A GradBench JSON-lines tool for the FP64 LogSumExp primal and gradient."""
 
+from functools import partial
 import json
 import sys
 import traceback
@@ -24,7 +25,7 @@ def tile_lse(X, Y, N, BLOCK: tl.constexpr):
 reverse_tile = autodiff(tile_lse)
 
 
-def evaluate(x, gradient):
+def evaluate(x, gradient, reverse=reverse_tile):
     # logsumexp(logsumexp(blocks)) is the logsumexp over the original vector.
     levels = [x]
     block = 256
@@ -42,24 +43,24 @@ def evaluate(x, gradient):
     for i in reversed(range(len(levels) - 1)):
         src, dst = levels[i:i + 2]
         grad = torch.zeros_like(src)
-        reverse_tile[(dst.numel(),)](Duplicated(src, grad), Duplicated(dst, seed),
+        reverse[(dst.numel(),)](Duplicated(src, grad), Duplicated(dst, seed),
                                       src.numel(), block, num_warps=1)
         seed = grad
     return seed
 
 
-def evaluator(gradient):
+def evaluator(gradient, method=evaluate):
     def prepare(raw):
         x = torch.tensor(raw["x"], device="cuda", dtype=torch.float64)
         if not x.numel():
             raise ValueError("the input vector must be nonempty")
-        evaluate(x, gradient)  # Warm the compiled kernels outside the timer.
+        method(x, gradient)  # Warm the compiled kernels outside the timer.
         torch.cuda.synchronize()
         return x
 
     @multiple_runs(pre=prepare, post=lambda out: out.tolist(), min_runs=lambda raw: max(1, raw["min_runs"]))
     def run(x):
-        output = evaluate(x, gradient)
+        output = method(x, gradient)
         torch.cuda.synchronize()
         return output
 
@@ -69,7 +70,7 @@ def evaluator(gradient):
 functions = {"primal": evaluator(False), "gradient": evaluator(True)}
 
 
-def handle(msg):
+def handle(msg, functions=functions):
     if msg["kind"] == "start":
         return {"tool": "triton-ttir-ad"}
     if msg["kind"] == "define":
@@ -82,6 +83,31 @@ def handle(msg):
 
 
 if __name__ == "__main__":
+    import argparse
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--placement", choices=("none", "pre", "post", "both"))
+    group.add_argument("--upstream-torch", action="store_true", help="time GradBench's PyTorch derivative on CUDA")
+    args = parser.parse_args()
+    if args.placement is not None:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from test_utils import Pipeline
+
+        reverse = Pipeline(args.placement).autodiff(tile_lse)
+        functions = {"primal": evaluator(False), "gradient": evaluator(True, partial(evaluate, reverse=reverse))}
+    elif args.upstream_torch:
+        from gradbench.tools.pytorch.lse import logsumexp
+        from torch.autograd.functional import vjp
+
+        def upstream(x, gradient):
+            if gradient:
+                return vjp(logsumexp, x, v=x.new_tensor(1.0))[1]
+            return logsumexp(x)
+
+        functions = {"primal": evaluator(False, method=upstream), "gradient": evaluator(True, method=upstream)}
+
     for line in sys.stdin:
         message = json.loads(line)
         try:

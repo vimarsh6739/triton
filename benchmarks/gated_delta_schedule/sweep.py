@@ -15,9 +15,9 @@ from benchmark import device_bench, fp64_oracle, make_inputs, relative_error
 from kernels import recurrence, recurrent_jvp
 
 
-def run(inputs, directions, *, mode, tile, warps):
+def run(inputs, directions, *, mode, tile, warps, jvp=recurrent_jvp):
     if mode != "primal":
-        return recurrent_jvp(inputs, directions, hand=mode == "hand", tile=tile, warps=warps)
+        return jvp(inputs, directions, hand=mode == "hand", tile=tile, warps=warps)
     q = inputs[0]
     batch, length, heads, width = q.shape
     value = torch.empty_like(q)
@@ -27,11 +27,11 @@ def run(inputs, directions, *, mode, tile, warps):
     return (value,)
 
 
-def measure(modes, configs, inputs, directions, rounds, writer, phase):
+def measure(modes, configs, inputs, directions, rounds, writer, phase, jvp=recurrent_jvp):
     methods = {}
     reference = fp64_oracle(inputs, directions)
     for mode, (tile, warps) in configs:
-        fn = functools.partial(run, mode=mode, tile=tile, warps=warps)
+        fn = functools.partial(run, mode=mode, tile=tile, warps=warps, jvp=jvp)
         results = fn(inputs, directions)
         for actual, expected in zip(results, reference):
             err = relative_error(actual, expected)
@@ -51,23 +51,30 @@ def measure(modes, configs, inputs, directions, rounds, writer, phase):
     return winners
 
 
-def main():
+def main(argv=None, *, case=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--length", type=int, required=True)
     p.add_argument("--output", type=Path, required=True)
-    args = p.parse_args()
+    args = p.parse_args(argv)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("w", newline="") as out:
         writer = csv.writer(out, lineterminator="\n")
         writer.writerow(("length", "phase", "round", "order", "mode", "tile", "warps", "us"))
         modes = ("primal", "ad", "hand")
+        jvp = recurrent_jvp
+        if case is not None:
+            if case.variant == "original":
+                modes = ("hand",)
+            else:
+                modes = ("ad",)
+                jvp = functools.partial(recurrent_jvp, derivative=case.fwddiff(recurrence))
         configs = [(mode, (tile, w)) for mode in modes for tile in (2, 4, 8, 16, 32) for w in (1, 2, 4)]
-        winners = measure(modes, configs, *make_inputs(args.length, 1, 42), 7, writer, "select")
+        winners = measure(modes, configs, *make_inputs(args.length, 1, 42), 7, writer, "select", jvp)
         print("Selected tile and warp count", winners, flush=True)
         # Compare the released shape and each winner on a fresh input.
         selected = sorted({(8, 1), *winners.values()})
         configs = [(mode, config) for mode in modes for config in selected]
-        measure(modes, configs, *make_inputs(args.length, 1, 123), 21, writer, "held_out")
+        measure(modes, configs, *make_inputs(args.length, 1, 123), 21, writer, "held_out", jvp)
 
 
 if __name__ == "__main__":

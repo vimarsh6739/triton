@@ -14,36 +14,42 @@ from unittest.mock import patch
 import torch
 from torch.autograd import forward_ad
 
-from kernels import generated, torch_apply
+from kernels import _apply, generated, torch_apply
 from model import load_model, model_inputs, relative, velocity_jvp
 
 
-@torch.library.custom_op("meanflow_jvp::norm_rope_pair", mutates_args=())
-def norm_rope_pair(x: torch.Tensor, dx: torch.Tensor, w: torch.Tensor,
-                   freq: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    return generated(x, dx, w, freq)
+def fused_rotation(implementation):
+    @torch.library.custom_op("meanflow_jvp::norm_rope_pair", mutates_args=())
+    def norm_rope_pair(x: torch.Tensor, dx: torch.Tensor, w: torch.Tensor,
+                       freq: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        return implementation(x, dx, w, freq)
+
+    @norm_rope_pair.register_fake
+    def _(x, dx, w, freq):
+        return torch.empty_like(x), torch.empty_like(x)
+
+    def fused_norm(x, weight, freq):
+        primal, tangent = forward_ad.unpack_dual(x)
+        y, dy = norm_rope_pair(primal, tangent, weight, freq)
+        return forward_ad.make_dual(y, dy)
+
+    return fused_norm
 
 
-@norm_rope_pair.register_fake
-def _(x, dx, w, freq):
-    return torch.empty_like(x), torch.empty_like(x)
-
-
-def fused_norm(x, weight, freq):
-    primal, tangent = forward_ad.unpack_dual(x)
-    y, dy = norm_rope_pair(primal, tangent, weight, freq)
-    return forward_ad.make_dual(y, dy)
-
-
-def main():
+def main(argv=None, *, case=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("upstream", type=Path)
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--rounds", type=int, default=15)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     ref, imfDiT = load_model(args.upstream, args.checkpoint, "cuda")
-    models = {"native": ref, "generated": copy.deepcopy(ref)}
+    models = {"native": ref}
+    timed_methods = {"native", "generated"} if case is None else {"native" if case.variant == "original" else "generated"}
+    if case is None or case.variant != "original":
+        kernel = generated if case is None else partial(generated, derivative=case.fwddiff(_apply))
+        fused_norm = fused_rotation(kernel)
+        models["generated"] = copy.deepcopy(ref)
     args.output.mkdir(exist_ok=True, parents=True)
     with ExitStack() as stack, (args.output / "compiled-model.csv").open("w", newline="") as stream:
         # Apply the rotation inside each Q/K norm so the two variants cover exactly the same computation.
@@ -56,7 +62,9 @@ def main():
                 for norm in (block.attn.q_norm, block.attn.k_norm):
                     stack.enter_context(patch.object(norm, "forward", partial(op, w=norm.weight, freq=freq)
                                                      if name == "native" else partial(op, weight=norm.weight, freq=freq)))
-            jobs[name] = torch.compile(partial(velocity_jvp, net), fullgraph=True)
+            # Keep the corrected eager PyTorch model for checking every compiled variant.
+            if name in timed_methods:
+                jobs[name] = torch.compile(partial(velocity_jvp, net), fullgraph=True)
         writer = csv.writer(stream, lineterminator="\n")
         writer.writerow(["seed", "method", "round", "ms", "u_relative", "du_relative"])
         for seed in (17, 43, 97):
