@@ -18,18 +18,19 @@ import kernels
 
 class TrainableRotation(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, x, freq, method):
+    def forward(ctx, x, freq, method, pipeline):
         ctx.save_for_backward(x, freq)
         ctx.method = method
+        ctx.pipeline = pipeline
         return kernels.forward(x, freq, 14)
 
     @staticmethod
     def backward(ctx, seed):
         x, freq = ctx.saved_tensors
-        dx, df = kernels.backward(x, freq, seed.contiguous(), 14, ctx.method)
+        dx, df = kernels.backward(x, freq, seed.contiguous(), 14, ctx.method, pipeline=ctx.pipeline)
         packed = torch.zeros_like(x)
         packed[:, 1:, :2] = dx.permute(1, 3, 0, 2, 4)
-        return packed, df, None
+        return packed, df, None, None
 
 
 def load_image(path, device):
@@ -42,7 +43,7 @@ def load_image(path, device):
     return TF.normalize(TF.to_tensor(image), [0.485, 0.456, 0.406], [0.229, 0.224, 0.225])[None].to(device)
 
 
-def configure(model, method, original_phase, torch_rotation):
+def configure(model, method, original_phase, torch_rotation, pipeline=None):
     # The published model passes one phase table to each block. AD and real
     # PyTorch compute their own phase from that layer's two learned frequencies.
     def layer_frequencies(freqs, tx, ty):
@@ -51,7 +52,7 @@ def configure(model, method, original_phase, torch_rotation):
     def rotate(qkv, freq):
         if method in ("ttir", "hand"):
             packed = qkv.permute(1, 3, 0, 2, 4)
-            return TrainableRotation.apply(packed, freq, method).unbind()
+            return TrainableRotation.apply(packed, freq, method, pipeline).unbind()
         return torch_rotation(qkv[0, :, :, 1:], qkv[1, :, :, 1:], freq, model.freqs_t_x, model.freqs_t_y)
 
     native = method == "published_torch"
@@ -60,7 +61,7 @@ def configure(model, method, original_phase, torch_rotation):
         block.attn.rotate_patches = None if native else rotate
 
 
-def main():
+def main(argv=None, *, pipeline=None, timed_methods=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--upstream", type=Path, required=True, help="pinned rope-vit checkout with rotation.patch applied")
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cuda")
@@ -68,7 +69,7 @@ def main():
     parser.add_argument("image", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--rounds", type=int, default=10)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     src = torch.load(args.checkpoint, map_location="cpu", weights_only=True)["model"]
     sys.path.insert(0, str(args.upstream.resolve()))
     from models.vit_rope import RoPEAttention, rope_mixed_deit_small_patch16_LS
@@ -82,6 +83,7 @@ def main():
     original_phase = model.compute_cis
     torch_rotation = torch.compile(real, fullgraph=True, dynamic=False) if args.device == "cuda" else real
     methods = ["published_torch", "compiled_real", "hand", "ttir"] if args.device == "cuda" else ["published_torch", "real"]
+    timed_methods = methods if timed_methods is None else timed_methods
     opt = torch.optim.SGD(model.parameters(), lr=1e-4, foreach=True)
     sync = torch.cuda.synchronize if args.device == "cuda" else lambda: None
 
@@ -95,14 +97,14 @@ def main():
 
     def prepare(method):
         model.load_state_dict(src)
-        configure(model, method, original_phase, torch_rotation)
+        configure(model, method, original_phase, torch_rotation, pipeline)
         sync()
 
     args.output.mkdir(parents=True, exist_ok=True)
     with (args.output / "model-checks.csv").open("w", newline="") as cf:
         w = csv.writer(cf, lineterminator="\n")
         w.writerow(("method", "field", "relative_l2", "max_abs"))
-        for name in methods:
+        for name in dict.fromkeys(["published_torch", *timed_methods]):
             prepare(name)
             scores, loss = step()
             print(name, "top1", scores.argmax().item(), "loss", loss.item(), flush=True)
@@ -121,7 +123,7 @@ def main():
         w = csv.writer(tf, lineterminator="\n")
         w.writerow(("round", "order", "method", "wall_ms", "loss", "top1"))
         for trial in range(args.rounds):
-            names = methods.copy()
+            names = list(timed_methods)
             rng.shuffle(names)
             for place, name in enumerate(names):
                 prepare(name)

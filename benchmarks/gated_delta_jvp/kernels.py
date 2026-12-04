@@ -60,7 +60,7 @@ def hand_jvp(Q, DQ, K, DK, V, DV, G, DG, Beta, DBeta, O, DO,
         tl.store(DO + row * WIDTH + iv, tl.sum(tangent * q[:, None] + state * dq[:, None], 0))
 
 
-def recurrent_jvp(inputs, directions, hand=False, *, tile=8, warps=1):
+def recurrent_jvp(inputs, directions, hand=False, *, tile=8, warps=1, derivative=generated):
     q, _, v, _, _ = inputs
     batch, length, heads, width = q.shape
     count = directions[0].shape[0]
@@ -78,5 +78,5 @@ def recurrent_jvp(inputs, directions, hand=False, *, tile=8, warps=1):
         if hand:
             hand_jvp[grid](*(x for pair in pairs for x in pair), **options)
         else:
-            generated[grid](*(Duplicated(x, dx) for x, dx in pairs), **options)
+            derivative[grid](*(Duplicated(x, dx) for x, dx in pairs), **options)
     return value, result

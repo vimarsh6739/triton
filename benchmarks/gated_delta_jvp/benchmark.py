@@ -7,6 +7,7 @@ import json
 import random
 import sys
 from pathlib import Path
+from functools import partial
 
 import torch
 import torch.nn.functional as F
@@ -15,7 +16,7 @@ from fla.ops.gated_delta_rule.chunk_jvp import chunk_gated_delta_rule_jvp_ref
 from fla.ops.gated_delta_rule.custom_ops import chunk_gated_delta_rule_jvp_op
 from fla.ops.gated_delta_rule.naive import naive_recurrent_gated_delta_rule
 
-from kernels import recurrent_jvp
+from kernels import recurrence, recurrent_jvp
 
 
 def make_inputs(length, count, seed):
@@ -105,7 +106,7 @@ def write(path, columns, rows):
         w.writerows(rows)
 
 
-def main():
+def main(argv=None, *, case=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fla", type=Path, required=True, help="FLA checkout containing PR 1784")
     parser.add_argument("--output", required=True, type=Path)
@@ -113,10 +114,15 @@ def main():
     parser.add_argument("--directions", type=int, default=1)
     parser.add_argument("--rounds", type=int, default=11)
     parser.add_argument("--torch-compiled", action="store_true", help="include the author's chunked torch.func.jvp control")
-    a = parser.parse_args()
+    a = parser.parse_args(argv)
     a.output.mkdir(parents=True, exist_ok=True)
     methods = {"ttir": recurrent_jvp, "hand_recurrent": lambda x, d: recurrent_jvp(x, d, hand=True),
                "fla_chunk": lambda x, d: chunk_gated_delta_rule_jvp_op(*x, *d)}
+    if case is not None:
+        if case.variant == "original":
+            methods = {"fla_chunk": methods["fla_chunk"]}
+        else:
+            methods = {"ttir": partial(recurrent_jvp, derivative=case.fwddiff(recurrence))}
     if a.torch_compiled:
         methods["torch_compiled"] = chunked_torch(a.fla)
     prefix = f"t{a.length}-d{a.directions}"

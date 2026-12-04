@@ -54,7 +54,7 @@ def graph(fn):
     return item, result
 
 
-def run_case(batch, width, dtype, rounds, writers):
+def run_case(batch, width, dtype, rounds, writers, case=None):
     n, heads, dim = width**2, 6, 64
     x = torch.randn(batch, n + 1, 3, heads, dim, device="cuda", dtype=dtype)
     q, k = (x[:, 1:, col].transpose(1, 2) for col in (0, 1))
@@ -73,6 +73,11 @@ def run_case(batch, width, dtype, rounds, writers):
         "hand_tile": lambda: run(x, freq, seed, width, "hand"),
         "ttir_tile": lambda: run(x, freq, seed, width, "ttir"),
     }
+    if case is not None:
+        if case.variant == "original":
+            methods = {"published_torch": methods["published_torch"]}
+        else:
+            methods = {"ttir_tile": lambda: run(x, freq, seed, width, "ttir", case.pipeline)}
     captured = {}
     for name, fn in methods.items():
         print("checking", batch, width, dtype, name, flush=True)
@@ -113,12 +118,12 @@ def run_case(batch, width, dtype, rounds, writers):
     )
 
 
-def main():
+def main(argv=None, *, case=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--rounds", type=int, default=15)
     parser.add_argument("--cases", default="1:14:fp32,8:14:bf16,8:24:bf16")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     torch.manual_seed(1701)
     args.output.mkdir(parents=True, exist_ok=True)
     with (
@@ -136,6 +141,7 @@ def main():
                 {"fp32": torch.float32, "bf16": torch.bfloat16}[dtype],
                 args.rounds,
                 writers,
+                case,
             )
             tf.flush()
             cf.flush()
