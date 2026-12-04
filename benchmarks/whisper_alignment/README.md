@@ -2,7 +2,25 @@
 
 Kdenlive lets an editor select words in a transcript and insert that passage into the video timeline. Its native Whisper backend requests a start and end time for every word. This example runs that Whisper feature on CUDA. [Kdenlive manual](https://docs.kdenlive.org/en/effects_and_filters/speech_to_text.html#creating-clips-using-speech-recognition) · [Kdenlive's Whisper call](https://github.com/KDE/kdenlive/blob/73f290d57a9ec01d5b6513f644f631d9eac4923a/data/scripts/whisper/whispertotext.py#L69-L84)
 
-**Review `diagonal()` first.** Whisper scores a path through its token-by-audio-frame matrix by adding the costs of the visited cells. At each cell its Triton kernel takes the cheapest of three predecessors. It also compares those same predecessors to save which one won. A CPU loop follows those choices backwards. [Whisper kernel](https://github.com/openai/whisper/blob/31243bad24cc746f07d4c8bfdd2d974872cb1803/whisper/triton_ops.py#L27-L40) · [Whisper backtrace](https://github.com/openai/whisper/blob/31243bad24cc746f07d4c8bfdd2d974872cb1803/whisper/timing.py#L57-L79)
+## Save the winning direction with a gradient
+
+**Review `perturbed_min()` first.** Give the three routes into a cell the costs `diagonal`, `up + shift` and `left + 2 * shift`. At zero shift, the value is Whisper's usual minimum. Its derivative with respect to shift identifies the winning route with a 0, 1 or 2. For tied finite costs the generated pullback follows Whisper CUDA's diagonal, up, left priority. [Compact kernel](compact.py)
+
+A single Triton block keeps the previous two anti-diagonals in registers and writes one direction byte per cell. A CPU walk follows those bytes to return Whisper's ordered token and frame indices. We differentiate the local Triton helper at TTIR before inlining it. The handwritten control uses the same GPU schedule, byte layout and CPU walk.
+
+| Median time for all nine recordings, RTX 5090, tiny.en | Released Whisper | Compact TTIR AD | Compact handwritten |
+| --- | ---: | ---: | ---: |
+| DTW, resident GPU costs to CPU path | 4.152 ms | 1.171 ms | 1.172 ms |
+| Word-timestamp stage, decoded windows to word boundaries | 78.269 ms | 75.356 ms | 75.332 ms |
+| Complete `model.transcribe`, FLAC path to text and word boundaries | 1,236.827 ms | 1,233.432 ms | 1,236.396 ms |
+
+The compact kernel matched all 10 paths and all 219 words, starts and ends. It also matched the CUDA reference on 47 tie, boundary and shape tests. The 3.55× DTW speedup saved time in every one of 42 paired word-timestamp rounds. The full transcription was faster in 9 of 18 rounds. File decoding and model work dominate this last measurement. [Timing script](time_compact.py) · [Per-recording samples](rtx5090-compact.csv)
+
+Each round visited the same recordings in a shuffled order and balanced the order of the three implementations. We used four CPU threads and synchronized around warmed calls. Compilation and model loading happened before the timer. The full call includes ffmpeg, Mel features, transcription and word timestamps.
+
+## Differentiate the entire path
+
+Whisper scores a path through its token-by-audio-frame matrix by adding the costs of the visited cells. At each cell its Triton kernel takes the cheapest of three predecessors. It also compares those same predecessors to save which one won. A CPU loop follows those choices backwards. [Whisper kernel](https://github.com/openai/whisper/blob/31243bad24cc746f07d4c8bfdd2d974872cb1803/whisper/triton_ops.py#L27-L40) · [Whisper backtrace](https://github.com/openai/whisper/blob/31243bad24cc746f07d4c8bfdd2d974872cb1803/whisper/timing.py#L57-L79)
 
 For a unique winning path, increasing one local cost by a sufficiently small amount raises the final score by that amount exactly when the path visited the cell. Its derivative is 1 on the path and 0 elsewhere. We write the minimum once, call `autodiff(diagonal)`, and seed the bottom-right distance with 1. With tied paths the gradient need not be unique. The generated reverse selects the same predecessor as Whisper CUDA on our tie fixtures. [Triton implementation](alignment.py) · [Prior work on the DTW gradient](https://proceedings.mlr.press/v70/cuturi17a/cuturi17a.pdf#page=3)
 
@@ -57,4 +75,7 @@ python -m pip install duckdb
 python check_librispeech.py /tmp/whisper-validation.parquet --audio-dir /tmp/whisper-librispeech
 OMP_NUM_THREADS=4 NUMBA_NUM_THREADS=4 python time_word_timestamps.py \
   /tmp/whisper-reference/tests/jfk.flac /tmp/whisper-librispeech/*.flac --output word-timestamps.csv
+OMP_NUM_THREADS=4 NUMBA_NUM_THREADS=4 python time_compact.py \
+  /tmp/whisper-reference/tests/jfk.flac /tmp/whisper-librispeech/*.flac --check-ties \
+  --full-rounds 18 --stage-rounds 42 --alignment-rounds 60 --output compact.csv
 ```
