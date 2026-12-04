@@ -161,18 +161,3 @@ def backward(a, b, seed, scale, mode):
     if mode == "donate":
         torch.autograd.graph.increment_version((a, b))
     return da, db
-
-
-class SpecializedSwiGLU(torch.autograd.Function):
-    @staticmethod
-    def forward(ctx, a, b, scale, mode):
-        ctx.shape, ctx.mode, ctx.scale = a.shape, mode, scale
-        a, b, out = swiglu.swiglu_forward(a, b, scale)
-        ctx.save_for_backward(a, b)
-        return out
-
-    @staticmethod
-    def backward(ctx, seed):
-        a, b = ctx.saved_tensors
-        da, db = backward(a, b, seed, ctx.scale, ctx.mode)
-        return da.view(ctx.shape), db.view(ctx.shape), None, None
