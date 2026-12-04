@@ -1,0 +1,28 @@
+{
+  "input_sha256": "7c9159b59423080504fdc7c4a061e20a240abcee0f4645348d11c88a4c678375",
+  "target_sha256": "7c9159b59423080504fdc7c4a061e20a240abcee0f4645348d11c88a4c678375",
+  "shape": [
+    1024,
+    1024
+  ],
+  "parameters": 482080,
+  "parameter_tensors": 29,
+  "tensorflow_checks": {
+    "reference_grid": [
+      9.97383925894827e-08,
+      3.5762786865234375e-07
+    ],
+    "reference_guide": [
+      6.50241976704882e-08,
+      1.1920928955078125e-07
+    ]
+  },
+  "torch": "2.12.0a0+git0d62256",
+  "cuda": "12.9",
+  "triton": "3.9.0",
+  "enzyme": "0.0.10:72451477afb2a5f4cda29409d3e17fa9eb667d62c401fb640f23e9d3cbc2e852",
+  "gpu": "NVIDIA GeForce RTX 5090",
+  "steps": 8,
+  "rounds": 7,
+  "learning_rate": 0.0001
+}
