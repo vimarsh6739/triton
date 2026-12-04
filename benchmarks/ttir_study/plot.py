@@ -38,7 +38,7 @@ def recurrence(source, output):
         ax.errorbar(widths, centers, yerr=np.array(errors).T, label=f"{steps} steps",
                     marker="o", capsize=3)
     ax.axhline(1, color="0.55", linewidth=1)
-    ax.set(xscale="log", xlabel="Feature width D", ylabel="Speedup over post-AD LICM (×)",
+    ax.set(xscale="log", xlabel="Feature width D", ylabel="Speedup over post-AD optimization (×)",
            title="Hoisting the projection before reverse AD")
     ticks = sorted({d for d, _ in pairs})
     ax.set_xticks(ticks, labels=[f"{d:,}" for d in ticks])
@@ -80,11 +80,14 @@ def softmax(source, output):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--softmax", type=Path, required=True)
-    parser.add_argument("--recurrence", type=Path, help="optional recurrence samples from Enzyme-JAX")
+    parser.add_argument("--softmax", type=Path, help="softmax timing samples")
+    parser.add_argument("--recurrence", type=Path, help="recurrence samples from placement.py or Enzyme-JAX")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.recurrence is None and args.softmax is None:
+        parser.error("supply --recurrence or --softmax")
     args.output.mkdir(parents=True, exist_ok=True)
     if args.recurrence:
         recurrence(args.recurrence, args.output)
-    softmax(args.softmax, args.output)
+    if args.softmax:
+        softmax(args.softmax, args.output)

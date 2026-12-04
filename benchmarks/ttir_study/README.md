@@ -16,3 +16,9 @@ python cross_compile.py /tmp/softmax-run/cols-127/*.ttir --output /tmp/softmax-b
 `cross_compile.py` needs both Triton backends and llvm-readobj. The two .smt2 files check the seed and shift identities with Z3. Run `python scheduled_softmax.py` to compare the two pre-AD schedules through the public `pass_pipeline` option. The Enzyme-JAX Python bindings must include `detach-triton-softmax-shift`. The optional artifact comparison uses `python replay_prior.py UPSTREAM_CHECKOUT "$OPT" add 2d_dot` on [this upstream revision](https://github.com/IaroslavElistratov/triton-autodiff/tree/d8b850a082cc2b2da28364ad66e4ba81aa66b9fa).
 
 [Original schedules and compiler builds, full study, data and figures](https://github.com/vimarsh6739/triton/tree/b6493689730d174614c16a14a6be97ede816466d/benchmarks/ttir_study)
+
+## Does optimizing before AD change the gradient kernel?
+
+`python placement.py --output /tmp/ttir-placement` measures a recurrent projection with the same TTIR pass sequence before AD, after AD, on both sides and with neither extra stage. All four variants use the ordinary Triton frontend, the same inputs and the same gradient seeds. The runner checks against FP64, saves the four TTIR modules, and times warmed CUDA graphs in randomized order. Compare `post` with `both` in the generated CSV to isolate the effect of pre-AD optimization. Use a fresh output directory for each run. Plot those samples with `python plot.py --recurrence /tmp/ttir-placement/timings.csv --output /tmp/ttir-placement`.
+
+See the [benchmark harness](../README.md#comparing-pass-placement) to run the same comparison on other workloads.

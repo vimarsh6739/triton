@@ -17,6 +17,22 @@ Both [SAXPY runs](saxpy/) check the primal, the gradient with respect to `y`, an
 
 For a standard AD evaluation, run [GradBench LogSumExp](gradbench_lse/). Its validator checks the primal and gradient against C++ over ten sizes and saves a JSON-lines transcript. For a full model, run the [RoPE-ViT training step](mixed_rope/) and compare the logits and all 176 parameter gradients on the released checkpoint. Keep the transcript or model CSVs alongside the revision and environment for each evaluation.
 
+## Comparing pass placement
+
+Run an existing benchmark once per placement from `benchmarks/`. This example compares AdamW's forward and reverse derivatives on the same inputs.
+
+```sh
+run=$(mktemp -d)
+for placement in none pre post both; do
+  python run_placement.py "$placement" adamw/bench_adamw.py \
+    --modes jvp vjp --csv "$run/adamw-$placement.csv"
+done
+```
+
+Compare `post` with `both` to measure what running the same passes before AD adds.
+All four placements retain Triton's ordinary compiler passes.
+The [shared helper](test_utils.py) applies the selected placement to public Triton AD calls in the benchmark process. Workloads that invoke an external optimizer supply their own pipeline.
+
 ## Workloads
 
 Each folder lists its inputs, run commands, upstream revision and any additional compiler passes it uses.

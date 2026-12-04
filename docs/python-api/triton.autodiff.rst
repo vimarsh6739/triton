@@ -125,25 +125,22 @@ where differentiation should happen. Triton fills in its options from the
 specialized kernel signature and the activities supplied at launch. All other
 text goes to the MLIR pass manager, including ordinary pass options in braces.
 
-For example, suppose ``cell`` repeatedly updates a scalar with
-``state = decay * state + tl.sum(weights * features, 0)``. To see what
-hoisting that sum before AD does to the weight gradient, compile it both ways:
+By default the same TTIR optimizer runs on the primal before Enzyme and on
+the extracted public derivative. It runs inlining, canonicalization, Triton
+combine and broadcast reordering, CSE, sparse conditional constant propagation,
+generic and Triton LICM, loop-aware CSE, annotated loop unrolling, a final
+canonicalization and CSE, and dead symbol elimination. Triton's ordinary
+backend TTIR stage precedes all four placements.
 
-.. code-block:: python
+The pass placement ablation lives in ``benchmarks/ttir_study``. Its harness
+uses the same optimizations and Enzyme cleanup for every measurement.
+Supplying an explicit ``pass_pipeline`` replaces the default sequence with the
+custom Enzyme pipeline. The default and custom versions use separate cache
+entries. If a pass reads an external file, include its content hash in the
+filename.
 
-   default = autodiff(cell)
-   no_licm = autodiff(
-       cell,
-       pass_pipeline="enzyme-wrap{...},canonicalize,remove-unnecessary-enzyme-ops,canonicalize,cse",
-   )
-
-Both use the same ``kernel[grid](...)`` launch. Compare their ``.asm["ttir"]``
-after launch. With LICM, the reverse loop carries a scalar. Without it, the
-loop also carries a gradient for each feature. Each distinct pass string gets
-its own compilation cache entry. If a pass reads an external file, include its
-content hash in the filename so editing the file also changes the cache key.
-
-In forward mode the default is ``enzyme-wrap{...},canonicalize``. To run a pass
+In forward mode the inner Enzyme pipeline is ``enzyme-wrap{...},canonicalize``.
+To run a custom Enzyme pass
 specifically on the primal TTIR before forward AD, nest it inside
 ``enzymexla_tt_ext.module(builtin.module(...))`` to reach the Triton module
 in the forward call wrapper. See ``benchmarks/ttir_study/scheduled_softmax.py``

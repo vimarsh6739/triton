@@ -27,7 +27,7 @@ _REVERSE_MODE = "ReverseModeCombined"
 _WRAP = "enzyme-wrap{...}"
 _DEFAULT_PIPELINES = {
     _FORWARD_MODE: f"{_WRAP},canonicalize",
-    _REVERSE_MODE: f"loop-invariant-code-motion,{_WRAP},canonicalize,remove-unnecessary-enzyme-ops,canonicalize,cse",
+    _REVERSE_MODE: f"{_WRAP},canonicalize,remove-unnecessary-enzyme-ops,canonicalize",
 }
 
 
@@ -60,7 +60,7 @@ class _DiffSpec:
     @property
     def key_material(self) -> str:
         return repr((self.mode, self.arg_names, self.arg_activities, self.runtime_arg_names, self.enzyme_version,
-                     self.tensor_shape, self.keep_temps, self.pipeline))
+                     self.tensor_shape, self.keep_temps, self.pass_pipeline))
 
 
 def _load_enzyme():
@@ -240,7 +240,37 @@ def _write_temp_mlir(text: str, prefix: str) -> str:
         return handle.name
 
 
+def _optimize_ttir(mod):
+    from triton._C.libtriton import ir, passes
+
+    pm = ir.pass_manager(mod.context)
+    passes.common.add_inliner(pm)
+    passes.common.add_canonicalizer(pm)
+    passes.ttir.add_combine(pm)
+    passes.ttir.add_reorder_broadcast(pm)
+    passes.common.add_cse(pm)
+    passes.common.add_sccp(pm)
+    passes.common.add_licm(pm)
+    passes.ttir.add_triton_licm(pm)
+    passes.ttir.add_loop_aware_cse(pm)
+    passes.ttir.add_loop_unroll(pm)
+    passes.common.add_canonicalizer(pm)
+    passes.common.add_cse(pm)
+    passes.common.add_symbol_dce(pm)
+    pm.run(mod, "ttir-ad-optimizations")
+
+
 def _differentiate_ttir_module(mod, spec: _DiffSpec):
+    if spec.pass_pipeline is not None:
+        return _run_enzyme(mod, spec)
+    _optimize_ttir(mod)
+    derivative = _run_enzyme(mod, spec)
+    # The extracted derivative is public, so symbol DCE preserves its entry.
+    _optimize_ttir(derivative)
+    return derivative
+
+
+def _run_enzyme(mod, spec: _DiffSpec):
     from triton._C.libtriton import ir  # pyright: ignore[reportAttributeAccessIssue]
 
     ttir = mod.str_nodebug()
@@ -540,7 +570,8 @@ def autodiff(kernel=None, *, mode: str = _REVERSE_MODE, arg_activities: Iterable
     Set output gradients to the required seeds before each launch.
     The kernel adds input gradients and clears output seeds at stored addresses.
     Use ``Const(value)`` for scalar arguments and inactive pointers in reverse mode.
-    To replace the mode's default Enzyme-JAX pass pipeline, pass an MLIR pipeline
+    By default Triton optimizes the primal and the public derivative TTIR.
+    To replace this sequence, pass an Enzyme-JAX MLIR pipeline
     string with ``enzyme-wrap{...}`` at the point where AD should run. Triton
     fills in the entry, mode and argument activities for each specialization.
     """
