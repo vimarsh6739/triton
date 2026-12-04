@@ -16,6 +16,6 @@ Use the reverse frontend at `46f4934ff8` and the reverse-enabled Enzyme-JAX exte
 git clone https://github.com/linkedin/Liger-Kernel.git ../Liger-Kernel
 git -C ../Liger-Kernel checkout --detach cc29eda82744aece335c1ca4bd3ace5c9d768048
 export PYTHONPATH="$(realpath ../Liger-Kernel/src):$PYTHONPATH"
-python benchmark/liger_swiglu.py --mlp
-python benchmark/liger_swiglu.py --samples /tmp/swiglu-timings.csv
+python benchmarks/liger_swiglu/liger_swiglu.py --mlp
+python benchmarks/liger_swiglu/liger_swiglu.py --samples /tmp/swiglu-timings.csv
 ```

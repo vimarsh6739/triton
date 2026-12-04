@@ -25,11 +25,11 @@ Use the Liger checkout and reverse-enabled Triton environment documented in [the
 
 ```sh
 export ENZYME_OPT=/path/to/enzymexlamlir-discard-opt
-python benchmark/liger_swiglu.py --modes discard read_seed overwrite donate --samples /tmp/timings.csv
-python benchmark/liger_swiglu.py --mlp --modes overwrite donate
-python benchmark/liger_writeback_checks.py /tmp/liger-memory
-python benchmark/results/liger-writeback/plot.py
-lean benchmark/results/liger-writeback/proof/LigerAddresses.lean
+python benchmarks/liger_swiglu/liger_swiglu.py --modes discard read_seed overwrite donate --samples /tmp/timings.csv
+python benchmarks/liger_swiglu/liger_swiglu.py --mlp --modes overwrite donate
+python benchmarks/liger_swiglu/liger_writeback_checks.py /tmp/liger-memory
+python benchmarks/liger_swiglu/results/liger-writeback/plot.py
+lean benchmarks/liger_swiglu/results/liger-writeback/proof/LigerAddresses.lean
 ```
 
 ## Fixing the finite-input sigmoid failure
@@ -46,8 +46,8 @@ The ordinary timing sweep used the reverse binding SHA-256 `72451477afb2a5f4cda2
 
 ```sh
 export ENZYME_OPT=/path/to/enzymexlamlir-discard-sync-opt
-python benchmark/liger_sigmoid_tail.py
-python benchmark/liger_swiglu.py --modes overwrite stable --samples /tmp/stable.csv
-python benchmark/liger_swiglu.py --seed 907 --production-only --modes overwrite stable
-python benchmark/liger_swiglu.py --mlp --modes stable
+python benchmarks/liger_swiglu/liger_sigmoid_tail.py
+python benchmarks/liger_swiglu/liger_swiglu.py --modes overwrite stable --samples /tmp/stable.csv
+python benchmarks/liger_swiglu/liger_swiglu.py --seed 907 --production-only --modes overwrite stable
+python benchmarks/liger_swiglu/liger_swiglu.py --mlp --modes stable
 ```
