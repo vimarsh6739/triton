@@ -2,9 +2,9 @@
 
 import json
 import sys
-import time
 import traceback
 
+from gradbench.wrap import multiple_runs
 import torch
 import triton
 import triton.language as tl
@@ -48,35 +48,37 @@ def evaluate(x, gradient):
     return seed
 
 
-def handle(msg):
-    kind = msg["kind"]
-    if kind == "start":
-        return {"tool": "triton-ttir-ad"}
-    if kind == "define":
-        return {"success": msg["module"] == "lse"}
-    if kind != "evaluate":
-        return {}
-    if msg["module"] != "lse" or msg["function"] not in ("primal", "gradient"):
-        raise ValueError("expected lse::primal or lse::gradient")
-    raw = msg["input"]
-    x = torch.tensor(raw["x"], device="cuda", dtype=torch.float64)
-    if not x.numel():
-        raise ValueError("the input vector must be nonempty")
-    gradient = msg["function"] == "gradient"
-    evaluate(x, gradient)
-    torch.cuda.synchronize()
-    timings = []
-    elapsed_ns = 0
-    while len(timings) < max(1, raw["min_runs"]) or elapsed_ns < raw["min_seconds"] * 1e9:
-        start = time.perf_counter_ns()
+def evaluator(gradient):
+    def prepare(raw):
+        x = torch.tensor(raw["x"], device="cuda", dtype=torch.float64)
+        if not x.numel():
+            raise ValueError("the input vector must be nonempty")
+        evaluate(x, gradient)  # Warm the compiled kernels outside the timer.
+        torch.cuda.synchronize()
+        return x
+
+    @multiple_runs(pre=prepare, post=lambda out: out.tolist())
+    def run(x):
         output = evaluate(x, gradient)
         torch.cuda.synchronize()
-        duration = time.perf_counter_ns() - start
-        elapsed_ns += duration
-        timings.append({"name": "evaluate", "nanoseconds": duration})
-    if not torch.isfinite(output).all().item():
-        raise ArithmeticError("nonfinite result")
-    return {"success": True, "output": output.tolist(), "timings": timings}
+        return output
+
+    return run.wrapped
+
+
+functions = {"primal": evaluator(False), "gradient": evaluator(True)}
+
+
+def handle(msg):
+    if msg["kind"] == "start":
+        return {"tool": "triton-ttir-ad"}
+    if msg["kind"] == "define":
+        return {"success": msg["module"] == "lse"}
+    if msg["kind"] == "evaluate":
+        if msg["module"] != "lse":
+            raise ValueError("expected the lse module")
+        return functions[msg["function"]](msg["input"])
+    return {}
 
 
 if __name__ == "__main__":
@@ -84,6 +86,7 @@ if __name__ == "__main__":
         message = json.loads(line)
         try:
             response = handle(message)
+            result = json.dumps({"id": message["id"], **response}, allow_nan=False)
         except Exception:
-            response = {"success": False, "error": traceback.format_exc()}
-        print(json.dumps({"id": message["id"], **response}, allow_nan=False), flush=True)
+            result = json.dumps({"id": message["id"], "success": False, "error": traceback.format_exc()})
+        print(result, flush=True)
