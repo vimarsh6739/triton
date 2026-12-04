@@ -19,21 +19,30 @@ from triton.runtime import driver
 
 
 @triton.jit
-def perturbed_min(diagonal, up, left, shift):
-    # At zero shift the local value is Whisper's minimum. Its shift gradient
-    # records the winning predecessor: 0 for diagonal, 1 for up, 2 for left.
-    return tl.minimum(tl.minimum(diagonal, up + shift), left + 2.0 * shift)
+def perturbed_min(diagonal, up, left, shift, HF: tl.constexpr):
+    # At zero shift this returns the predecessor chosen by the implementation.
+    # The shift derivative records 0 for diagonal, 1 for up and 2 for left.
+    up = up + shift
+    left = left + 2.0 * shift
+    if HF:
+        # Transformers v5.24.1 falls back to left for every tied comparison.
+        return tl.where((diagonal < up) & (diagonal < left), diagonal,
+                        tl.where((up < diagonal) & (up < left), up, left))
+    return tl.minimum(tl.minimum(diagonal, up), left)
 
 
 @triton.jit
-def manual_vjp(diagonal, up, left, shift, seed):
+def manual_vjp(diagonal, up, left, shift, seed, HF: tl.constexpr):
     up = up + shift
     left = left + 2.0 * shift
+    if HF:
+        return tl.where((diagonal < up) & (diagonal < left), 0.0,
+                        tl.where((up < diagonal) & (up < left), seed, 2.0 * seed))
     return tl.where(tl.minimum(diagonal, up) > left, 2.0 * seed, tl.where(diagonal > up, seed, 0.0))
 
 
 @triton.jit
-def trace_kernel(costs, trace, TOKENS: tl.constexpr, FRAMES: tl.constexpr, WIDTH: tl.constexpr):
+def trace_kernel(costs, trace, TOKENS: tl.constexpr, FRAMES: tl.constexpr, WIDTH: tl.constexpr, HF: tl.constexpr):
     token = tl.arange(0, WIDTH)
     previous = tl.full((WIDTH,), float("inf"), tl.float32)
     previous2 = tl.full((WIDTH,), float("inf"), tl.float32)
@@ -50,12 +59,13 @@ def trace_kernel(costs, trace, TOKENS: tl.constexpr, FRAMES: tl.constexpr, WIDTH
         diagonal = tl.where(token > 0, diagonal, tl.where(frame == 0, 0.0, float("inf")))
         up = tl.where(token > 0, up, float("inf"))
         left = previous
-        best = perturbed_min(diagonal, up, left, zero)
+        best = perturbed_min(diagonal, up, left, zero, HF)
         # The AD build replaces this call with the generated pullback before inlining.
-        choice = manual_vjp(diagonal, up, left, zero, one)
+        choice = manual_vjp(diagonal, up, left, zero, one, HF)
         tl.store(trace + cell, choice.to(tl.uint8), valid)
         previous2 = previous
-        previous = tl.where(valid, local_cost + best, float("inf"))
+        # HF adds its float64 local cost before rounding the distance table to float32.
+        previous = tl.where(valid, (local_cost + best).to(tl.float32), float("inf"))
 
 
 def local_symbol(module, function):
@@ -82,15 +92,15 @@ def generate_vjp(module):
 
 
 @lru_cache
-def compile_trace(tokens, frames, device, generated):
+def compile_trace(tokens, frames, device, generated, hf=False):
     target = driver.active.get_current_target()
     backend = make_backend(target)
     native = backend.parse_options({"num_warps": 1})
     context = ir.context()
     ir.load_dialects(context)
     backend.load_dialects(context)
-    source = ASTSource(trace_kernel, {"costs": "*fp32", "trace": "*u8"},
-                       constexprs={"TOKENS": tokens, "FRAMES": frames, "WIDTH": triton.next_power_of_2(tokens)})
+    constants = {"TOKENS": tokens, "FRAMES": frames, "WIDTH": triton.next_power_of_2(tokens), "HF": hf}
+    source = ASTSource(trace_kernel, {"costs": "*fp64" if hf else "*fp32", "trace": "*u8"}, constexprs=constants)
     codegen = backend.get_codegen_implementation(native)
     module = source.make_ir(target, native, codegen, backend.get_module_map(), context)
     with TemporaryDirectory() as tmp:
@@ -113,13 +123,18 @@ def compile_trace(tokens, frames, device, generated):
 def walk(trace):
     """Write the CPU token and frame arrays from the end backwards."""
     i, j = trace.shape
-    order = np.empty((2, i + j - 1), dtype=np.int64)
+    order = np.empty((2, i + j), dtype=np.int64)
     p = order.shape[1]
-    while i > 0 and j > 0:
+    while i > 0 or j > 0:
         p -= 1
         order[0, p] = i - 1
         order[1, p] = j - 1
-        edge = trace[i - 1, j - 1]
+        if i == 0:
+            edge = 2
+        elif j == 0:
+            edge = 1
+        else:
+            edge = trace[i - 1, j - 1]
         i -= edge != 2
         j -= edge != 1
     return order[:, p:]
@@ -135,6 +150,18 @@ def compact(x, generated=True):
         kernel = compile_trace(*x.shape, x.device, generated)
         kernel[(1, 1, 1)](x, trace)
     return walk(trace.cpu().numpy())
+
+
+def hf_compact(matrix, generated=True):
+    """Replace Transformers' NumPy DTW at its released CPU float64 API boundary."""
+    if matrix.ndim != 2 or min(matrix.shape) == 0 or matrix.dtype != np.float64:
+        raise ValueError("expected a nonempty float64 NumPy array with shape [tokens, frames]")
+    costs = torch.from_numpy(np.ascontiguousarray(matrix)).cuda()
+    trace = torch.empty_like(costs, dtype=torch.uint8)
+    kernel = compile_trace(*costs.shape, costs.device, generated, hf=True)
+    kernel[(1, 1, 1)](costs, trace)
+    tokens, frames = walk(trace.cpu().numpy())
+    return tokens, frames
 
 
 atexit.register(compile_trace.cache_clear)
