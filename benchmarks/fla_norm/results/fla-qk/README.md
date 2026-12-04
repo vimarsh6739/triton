@@ -15,7 +15,7 @@ Values are median microseconds for the two forwards and two input gradients on a
 
 Let y = rx, where r = 1/sqrt(sum(x²)+eps). With a local offset u = r·dx the perturbed output in real arithmetic is (y+u)/sqrt(1+sum(u·(2y+u))). This function at u=0 equals y. Enzyme generates its VJP with respect to u, with y and r supplied by FLA's forward. Multiplication by r converts the result to an x gradient. FLA stores y in the activation dtype, so the generated rule follows its rounded-y convention. The caller already owns fresh, non-overlapping input-gradient destinations. Each paired block reads the incoming seed and writes its tile's gradient. No input nor seed copies are required for this backward. This is a normalization-specific saved-state construction.
 
-The finite-input schedule marks multiplications inside the local primal. Specializing u to zero then leaves a floating sum of a dense tensor of positive zeros. The local MLIR matcher verifies the input splat and the exact add-and-return region, then replaces its result with positive zeros of the reduced shape. The KDA-width pullback loses one TTGPU reduction and the emitted PTX goes from 224 to 112 static shuffle instructions and from 17 to zero approximate reciprocal square roots. These counts describe code size, not dynamic instruction counts. The optimization assumes finite data and permits ignoring signed zero for the annotated operations. [Matcher](../../fla_norm/fold.py) · [Transform](../../fla_norm/finite.mlir) · [Instruction counts](instructions.csv)
+The finite-input schedule marks multiplications inside the local primal. Specializing u to zero then leaves a floating sum of a dense tensor of positive zeros. The local MLIR matcher verifies the input splat and the exact add-and-return region, then replaces its result with positive zeros of the reduced shape. The KDA-width pullback loses one TTGPU reduction and the emitted PTX goes from 224 to 112 static shuffle instructions and from 17 to zero approximate reciprocal square roots. These counts describe code size, not dynamic instruction counts. The optimization assumes finite data and permits ignoring signed zero for the annotated operations. [Matcher](../../fold.py) · [Transform](../../finite.mlir) · [Instruction counts](instructions.csv)
 
 ## Checks and timing
 
@@ -36,10 +36,10 @@ git -C ../flash-linear-attention checkout --detach 6511ea3ecf7c3b390b15391e670d5
 python -m pip install einops 'transformers>=5.6.2,<6'
 export PYTHONPATH="$(realpath ../flash-linear-attention):$PYTHONPATH"
 export FLA_CACHE_MODE=disabled
-python -m pytest -q benchmark/fla_norm/test_fold.py
-python benchmark/fla_norm/bench.py --output /tmp/fla-qk-run --launches 8 --repeats 41 --ir-dir /tmp/fla-qk-ir
-python benchmark/fla_norm/kda.py --output /tmp/fla-kda.csv
-python benchmark/fla_norm/plot.py /tmp/fla-qk-run/timings.csv /tmp/fla-qk.png
+python -m pytest -q benchmarks/fla_norm/test_fold.py
+python benchmarks/fla_norm/bench.py --output /tmp/fla-qk-run --launches 8 --repeats 41 --ir-dir /tmp/fla-qk-ir
+python benchmarks/fla_norm/kda.py --output /tmp/fla-kda.csv
+python benchmarks/fla_norm/plot.py /tmp/fla-qk-run/timings.csv /tmp/fla-qk.png
 ```
 
-The matching normalizer and generated function builder are in [kernels.py](../../fla_norm/kernels.py). The [KDA integration](../../fla_norm/kda.py) changes the Q/K normalization boundary in the benchmark process. Upstream sources stay untouched.
+The matching normalizer and generated function builder are in [kernels.py](../../kernels.py). The [KDA integration](../../kda.py) changes the Q/K normalization boundary in the benchmark process. Upstream sources stay untouched.
