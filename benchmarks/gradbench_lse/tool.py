@@ -57,7 +57,7 @@ def evaluator(gradient):
         torch.cuda.synchronize()
         return x
 
-    @multiple_runs(pre=prepare, post=lambda out: out.tolist())
+    @multiple_runs(pre=prepare, post=lambda out: out.tolist(), min_runs=lambda raw: max(1, raw["min_runs"]))
     def run(x):
         output = evaluate(x, gradient)
         torch.cuda.synchronize()
