@@ -18,12 +18,12 @@ Use the reverse frontend at `46f4934ff8` and an Enzyme-JAX build containing `a56
 export TRITON_PTXAS_PATH=/path/to/cuda-12.9/bin/ptxas
 mkdir -p /tmp/adamw-results
 cd /tmp/adamw-results
-python /path/to/triton/benchmark/bench_adamw.py --csv sweep.csv
-python /path/to/triton/benchmark/bench_adamw.py --sizes 3145729 8388608 --blocks 256 1024 --warps 4 8 --seed 67 --repeats 60 --csv holdout.csv
-python /path/to/triton/benchmark/bench_adamw.py --modes vjp_g --sizes 1023 65536 1048576 3145729 4194307 8388608 --blocks 256 1024 --warps 4 8 --seed 43 --repeats 60 --csv projection.csv
-python /path/to/triton/benchmark/bench_adamw.py --modes vjp_g --sizes 4194307 8388608 --blocks 256 --warps 4 --seed 97 --repeats 60 --csv projection-repeat.csv
+python /path/to/triton/benchmarks/adamw/bench_adamw.py --csv sweep.csv
+python /path/to/triton/benchmarks/adamw/bench_adamw.py --sizes 3145729 8388608 --blocks 256 1024 --warps 4 8 --seed 67 --repeats 60 --csv holdout.csv
+python /path/to/triton/benchmarks/adamw/bench_adamw.py --modes vjp_g --sizes 1023 65536 1048576 3145729 4194307 8388608 --blocks 256 1024 --warps 4 8 --seed 43 --repeats 60 --csv projection.csv
+python /path/to/triton/benchmarks/adamw/bench_adamw.py --modes vjp_g --sizes 4194307 8388608 --blocks 256 --warps 4 --seed 97 --repeats 60 --csv projection-repeat.csv
 gzip *.csv
-python /path/to/triton/benchmark/plot_adamw.py .
+python /path/to/triton/benchmarks/adamw/plot_adamw.py .
 ```
 
 Each sample times one kernel with CUDA event nodes in a graph. Ten graph replays warm the GPU before sampling. The same addresses are reused. Reverse shadow and seed buffers are restored on the stream before the first timing event. Tiny-kernel results include event overhead, with coarsely quantized reverse measurements. The plot shows group medians and interquartile ranges. The raw CSVs preserve individual event times, configuration, TTIR hash, registers, spills and reference error. Pass `--ir-dir PATH` to save the IR during a run.
@@ -38,7 +38,7 @@ Across five seeded train/validation splits, the relative L2 error for the 128-co
 
 ```sh
 curl -fLsS https://archive.ics.uci.edu/ml/machine-learning-databases/optdigits/optdigits.tra -o /tmp/optdigits.tra
-python benchmark/adamw_reweight.py /tmp/optdigits.tra --csv /tmp/digits.csv
+python benchmarks/adamw/adamw_reweight.py /tmp/optdigits.tra --csv /tmp/digits.csv
 ```
 
 The script verifies the hash of the published training split. Each run sets aside 256 of its 3,823 examples for the validation objective. [UCI Optical Recognition of Handwritten Digits](https://archive.ics.uci.edu/dataset/80/optical+recognition+of+handwritten+digits)

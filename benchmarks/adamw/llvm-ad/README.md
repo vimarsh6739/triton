@@ -13,7 +13,7 @@ All three inputs pass LLVM verification first. The positive control generates a 
 From the Triton worktree, run this with matching LLVM and Enzyme builds. Each case leaves its input, output or diagnostic in the selected directory.
 
 ```sh
-python benchmark/llvm-ad/probe.py --opt /path/to/llvm/bin/opt \
+python benchmarks/adamw/llvm-ad/probe.py --opt /path/to/llvm/bin/opt \
     --plugin /path/to/LLVMEnzyme-24.so --output /tmp/adamw-llvm-ad
 ```
 
