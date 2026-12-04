@@ -16,6 +16,12 @@ from PIL import Image
 from training.fit import Job
 
 
+def check_archive(path):
+    with path.open("rb") as f:
+        if hashlib.file_digest(f, "sha256").hexdigest() != "419fddc48958cd0f5599939ee0248852a37ceb8bb738c9b9525e95b25a89de9a":
+            raise ValueError("Unexpected LoL archive")
+
+
 def load_split(archive, split, count):
     prefix = f"lol_dataset/{split}/low/"
     names = sorted(n for n in archive.namelist() if n.startswith(prefix) and n.endswith(".png"))
@@ -58,9 +64,7 @@ def main():
     args = parser.parse_args()
     if args.rounds < 1:
         parser.error("rounds must be positive")
-    with args.archive.open("rb") as f:
-        if hashlib.file_digest(f, "sha256").hexdigest() != "419fddc48958cd0f5599939ee0248852a37ceb8bb738c9b9525e95b25a89de9a":
-            raise ValueError("Unexpected LoL archive")
+    check_archive(args.archive)
     torch.set_float32_matmul_precision("highest")
     torch.backends.cudnn.allow_tf32 = False
     start = time.perf_counter()
