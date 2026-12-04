@@ -21,7 +21,7 @@ The generated first-step concatenated parameter gradient differed from eager PyT
 
 ## Reproduce the two fits
 
-Run these commands from `benchmark/bilateral`. Fetch the published model, photograph and TensorFlow environment as described in the checkpoint instructions. The CUDA environment needs PyTorch, Pillow, the reverse-enabled Triton frontend at `03bead828c`, its matching Enzyme-JAX binding and nvcc. The recorded builds use CUDA 12.9, `TORCH_CUDA_ARCH_LIST=12.0` and `TORCHINDUCTOR_COMPILE_THREADS=1`. [Checkpoint download](../pretrained/README.md) · [Bilateral operators and CUDA schedule](../README.md)
+Run these commands from `benchmarks/hdrnet`. Fetch the published model, photograph and TensorFlow environment as described in the checkpoint instructions. The CUDA environment needs PyTorch, Pillow, the reverse-enabled Triton frontend at `03bead828c`, its matching Enzyme-JAX binding and nvcc. The recorded builds use CUDA 12.9, `TORCH_CUDA_ARCH_LIST=12.0` and `TORCHINDUCTOR_COMPILE_THREADS=1`. [Checkpoint download](../pretrained/README.md) · [Bilateral operators and CUDA schedule](../README.md)
 
 ```sh
 curl -fL https://huggingface.co/datasets/geekyrakshit/LoL-Dataset/resolve/bdef22d0f5803da8775114496a6689333265e157/lol_dataset.zip -o /tmp/lol.zip
@@ -36,6 +36,7 @@ python -m training.fit /tmp/identity.npz /tmp/hdrnet-input.png /tmp/identity-fit
 ```
 
 The pinned LOL archive’s SHA-256 is `419fddc48958cd0f5599939ee0248852a37ceb8bb738c9b9525e95b25a89de9a`. `training.export` verifies the three checkpoint files before reading their weights. `environment.json` records hashes of both input photographs, the runtime and predictor errors. `checks.csv` gives individual parameter errors. `loss.csv` contains every training loss and `timings.csv` records each full-job wall time.
+
 ## One epoch on all of LoL
 
 We also trained the released HDRNet model on every one of LoL's 485 low/normal-light training pairs at the original 400 × 600 resolution. Each update uses a different photograph and updates all 482,080 parameters. After the last update we evaluate the 15 untouched test pairs. The published training and test image identifiers are disjoint. [LoL dataset and paper](https://daooshee.github.io/BMVC2018website/)
@@ -44,10 +45,37 @@ Across seven paired runs, the median time from the first host-to-device transfer
 
 Each round restores the common checkpoint and starts a fresh Adam optimizer with learning rate 0.0001. The timed job includes normalization and transfers from pinned host memory, the complete learned predictor and guide, the bilateral transform, loss, backward, 485 optimizer updates, and final evaluation. PNG decoding and low-resolution input preparation took 4.98 s once before the runs. Compilation and that common input preparation are outside the paired timings. As in the single-photo comparison, the learned guide runs in native PyTorch for all methods.
 
-After preparing the checkpoint and LoL archive above, run this from `benchmark/bilateral` in the same environment as `training.fit`.
+After preparing the checkpoint and LoL archive above, run this from `benchmarks/hdrnet` in the same environment as `training.fit`.
 
 ```sh
 python -m training.lol_epoch /tmp/lol.npz /tmp/lol_dataset.zip /tmp/lol-epoch.csv
 ```
 
 [All paired times, mean squared errors and PSNRs](results/lol-epoch.csv)
+
+## Mini-batch training at the original resolution
+
+At batch sizes 4 and 8, the model with the generated bilateral backward completed an epoch ahead of both compiled PyTorch and the tuned handwritten CUDA in all seven paired rounds. All 485 training pairs and 15 test pairs are 400 × 600. We retained the last batch of one or five photographs, respectively. The three methods start from the same Local Laplacian checkpoint, train in the same image order and update all 482,080 weights.
+
+![Bilateral operator source lines and median full-epoch time, with a dot for each of seven runs](results/lol-batches/comparison.png)
+
+| Batch | Adam updates | Compiled PyTorch | Tuned CUDA | Triton + TTIR AD | Mean test PSNR over three orders |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 (earlier run) | 485 | 1.202 s | **0.941 s** | 1.117 s | 17.80–18.38 dB |
+| 4 | 122 | 1.074 s | 0.876 s | **0.831 s** | 17.98–18.04 dB |
+| 8 | 61 | 1.119 s | 0.936 s | **0.879 s** | 17.33–17.42 dB |
+
+The bars show median wall time on one RTX 5090. Using the ratio within each paired round, TTIR AD took 5.1% and 5.4% less time than CUDA at batches 4 and 8, and 22.7% and 21.5% less than compiled PyTorch. The 20, 165 and 75 source lines count the respective bilateral operator and its bindings. The predictor, learned guide, optimizer and data pipeline are shared. [Individual rounds, run order and scores](results/lol-batches/epochs.csv) · [Operator implementations](../README.md)
+
+The timer includes packing shuffled decoded photos into pinned host buffers, transfers and normalization, training, Adam and per-image evaluation on the 15 untouched targets. Each round packs once and charges that same measured time to every method and both batch sizes (median 22 ms). The earlier singleton run directly transferred one pinned photograph at a time. We exclude disk reads, PNG decoding, the common 256 × 256 predictor input preparation, compilation and restoring the checkpoint. Batch-size order alternates across rounds, method order is shuffled, and the training order cycles through seeds 17, 43 and 97.
+
+PyTorch compiles the coefficient CNN, native grid sampler and loss together. The custom operators run between the compiled CNN and loss. All paths run the learned guide in eager PyTorch. We kept the earlier CUDA schedule of 16 cooperating lanes per pixel and 64 threads per block. Triton processes 32 pixels per program, with a second grid dimension for the batch.
+
+The unprocessed low-light test images score 7.773328 dB and the pretrained network scores 7.831739 dB. The largest within-round difference in final test PSNR across implementations was 0.0000026 dB. We checked RGB, loss, all 29 parameter gradients and the first Adam change against eager PyTorch on a full batch and a tail at each batch size. The generated concatenated first gradient agreed within 1.0 × 10⁻⁷ relative L2. Across the 42 complete runs, the largest relative L2 difference in final parameter change against the compiled control was 1.63 × 10⁻⁴, and the worst relative difference in training MSE at any update was 3.0 × 10⁻⁶. [Per-parameter gradient and first-update checks](results/lol-batches/first-step.csv)
+
+From `benchmarks/hdrnet`, use the checkpoint, LoL archive and software versions above. The recorded run used four host threads. The figure requires Matplotlib and cloc 2.10.
+
+```sh
+OMP_NUM_THREADS=4 python -m training.lol_batches /tmp/lol.npz /tmp/lol.zip /tmp/lol-batches --rounds 7
+python -m training.plot_lol_batches --results /tmp/lol-batches/epochs.csv --output /tmp/lol-batches/comparison.png
+```
