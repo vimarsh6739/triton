@@ -22,7 +22,7 @@ def reference(p, g, m, v):
     return p1, m1, v1
 
 
-def run(n, seed, rounds):
+def run(n, seed, rounds, methods=None):
     torch.manual_seed(seed)
     rng = random.Random(seed)
     p, g, m = [torch.randn(n, device="cuda") for _ in range(3)]
@@ -64,7 +64,9 @@ def run(n, seed, rounds):
             for dst, src in zip(grads + shadows, initial + seeds, strict=True):
                 dst.copy_(src)
 
-    for name, method in (("generated", generated), ("handwritten", handwritten)):
+    if methods is None:
+        methods = {"generated": generated, "handwritten": handwritten}
+    for name, method in methods.items():
         for mode in ("primal", "jvp", "vjp"):
             launch = getattr(method, mode)
             args = (inputs, outputs)

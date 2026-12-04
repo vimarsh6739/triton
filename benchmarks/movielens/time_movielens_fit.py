@@ -21,14 +21,14 @@ def mean_loss(users, movies, weeks, i, j, k, ratings):
 
 
 class Trainer:
-    def __init__(self, method, train, initial, batch_size):
+    def __init__(self, method, train, initial, batch_size, ad=autodiff):
         indices, ratings = train
         self.factors = [p.clone() for p in initial]
         self.opt = torch.optim.AdamW(self.factors, lr=0.01, weight_decay=0.01, fused=True, capturable=True)
         gradients = [torch.zeros_like(p) for p in initial]
         for p, grad in zip(self.factors, gradients):
             p.grad = grad
-        generated = autodiff(sampled_loss)
+        generated = ad(sampled_loss) if method == "ttir_ad" else None
         if method == "inductor":
             torch_grad = torch.compile(torch.func.grad(mean_loss, argnums=(0, 1, 2)), fullgraph=True, dynamic=False)
         rank = initial[0].shape[1]
@@ -81,14 +81,14 @@ class Trainer:
         graph.replay()
 
 
-def main():
+def main(argv=None, methods=("ttir_ad", "hand_triton", "inductor"), ad=autodiff):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--rounds", type=int, default=6)
     parser.add_argument("--epochs", type=int, default=8)
     parser.add_argument("--seeds", type=int, nargs="+", default=[17, 43, 97])
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if min(args.epochs, args.rounds) < 1:
         parser.error("epochs and rounds must be positive")
     train, test, _ = load_ratings(args.archive)
@@ -97,7 +97,7 @@ def main():
     seen = [torch.bincount(col.long(), minlength=size) > 0 for col, size in zip(indices, sizes)]
     data_rng = torch.Generator(device="cuda")
     order_rng = random.Random(17)
-    names = ["ttir_ad", "hand_triton", "inductor"]
+    names = list(methods)
     with args.output.open("w", newline="") as f:
         writer = csv.writer(f, lineterminator="\n")
         writer.writerow(["seed", "round", "first", "method", "epochs", "ms", "train_rmse", "test_rmse"])
@@ -105,8 +105,9 @@ def main():
             torch.manual_seed(seed)
             initial = [torch.randn(size, 16, device="cuda") * 0.05 for size in sizes]
             initial[-1].add_(1)
-            check_gradient(autodiff(sampled_loss), initial, train)
-            trainers = {name: Trainer(name, train, initial, 2048) for name in names}
+            if "ttir_ad" in methods:
+                check_gradient(ad(sampled_loss), initial, train)
+            trainers = {name: Trainer(name, train, initial, 2048, ad=ad) for name in names}
             example = torch.randperm(len(ratings), device="cuda")[:2048]
             for trainer in trainers.values():
                 trainer.update(example)

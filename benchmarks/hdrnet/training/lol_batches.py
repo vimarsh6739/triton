@@ -105,14 +105,14 @@ def epoch(job, storage, size, test):
     return elapsed, mse, psnr, torch.stack(losses), job.total_update()
 
 
-def run():
+def run(argv=None, methods=METHODS, **job_options):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument("archive", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--rounds", type=int, default=7)
     parser.add_argument("--batch-sizes", nargs="+", type=int, default=[4, 8])
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if min(args.batch_sizes) < 1 or max(args.batch_sizes) > 485:
         parser.error("batch sizes must be between 1 and 485")
     if args.rounds < 1:
@@ -128,7 +128,7 @@ def run():
     storage = [torch.empty((len(train), *col.shape[1:]), dtype=col.dtype, pin_memory=True) for col in train[0]]
     collate(train, storage, 17)
     with np.load(args.checkpoint) as checkpoint:
-        jobs = {name: Job(name, checkpoint, 1e-4) for name in METHODS}
+        jobs = {name: Job(name, checkpoint, 1e-4, **job_options) for name in methods}
         checks = first_step_checks(jobs, checkpoint, storage, args.batch_sizes)
     write_csv(args.output / "first-step.csv", ("batch_size", "actual_size", "method", "field", "relative_l2", "max_abs"),
               checks)
@@ -151,7 +151,7 @@ def run():
             packing = collate(train, storage, seed)
             sizes = args.batch_sizes if trial % 2 == 0 else reversed(args.batch_sizes)
             for size in sizes:
-                names = list(METHODS)
+                names = list(methods)
                 method_order.shuffle(names)
                 results = {}
                 for name in names:

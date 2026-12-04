@@ -75,7 +75,7 @@ def local_symbol(module, function):
     return match.group(1)
 
 
-def generate_vjp(module):
+def generate_vjp(module, ad_pipeline=None):
     # The tensor arguments of these helpers are SSA values in the pre-inlining TTIR.
     text = module.str_nodebug()
     primal = local_symbol(text, perturbed_min)
@@ -84,7 +84,23 @@ def generate_vjp(module):
     pipeline = (f"canonicalize,enzyme-wrap{{infn={primal} outfn=generated_vjp argTys={activity} "
                 "retTys=enzyme_active mode=ReverseModeCombined},"
                 "canonicalize,remove-unnecessary-enzyme-ops,canonicalize")
-    _, differentiated = enzyme_call.run_pass_pipeline([], text, pipeline)
+    if ad_pipeline is None:
+        _, differentiated = enzyme_call.run_pass_pipeline([], text, pipeline)
+    else:
+        from triton.experimental.autodiff import _find_tt_func, _make_public
+
+        # Expose only the local minimum to the pass pipeline. Inlining the full
+        # trace here would erase the very helper we want Enzyme to differentiate.
+        helper = _make_public(_find_tt_func(text, primal))
+        derived = ad_pipeline.enzyme("module {\n" + helper + "\n}", pipeline, "generated_vjp")
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "helper.ttir"
+            path.write_text(derived)
+            plain = ir.parse_mlir_module(str(path), module.context).str_nodebug()
+        vjp = _find_tt_func(plain, "generated_vjp")
+        vjp = vjp.replace("tt.func public @", "tt.func private @", 1)
+        end = text.rindex("}")
+        differentiated = text[:end] + vjp + "\n" + text[end:]
     call = "tt.call @" + manual + "("
     if differentiated.count(call) != 1 or "tt.func private @generated_vjp(" not in differentiated:
         raise RuntimeError("Expected one DTW direction call and one generated pullback")
@@ -92,7 +108,7 @@ def generate_vjp(module):
 
 
 @lru_cache
-def compile_trace(tokens, frames, device, generated, hf=False):
+def compile_trace(tokens, frames, device, generated, hf=False, ad_pipeline=None):
     target = driver.active.get_current_target()
     backend = make_backend(target)
     native = backend.parse_options({"num_warps": 1})
@@ -106,7 +122,7 @@ def compile_trace(tokens, frames, device, generated, hf=False):
     with TemporaryDirectory() as tmp:
         path = Path(tmp) / "trace.ttir"
         if generated:
-            text = generate_vjp(module)
+            text = generate_vjp(module, ad_pipeline)
             path.write_text(text)
             module = ir.parse_mlir_module(str(path), context)
         pm = ir.pass_manager(context)
@@ -140,25 +156,25 @@ def walk(trace):
     return order[:, p:]
 
 
-def compact(x, generated=True):
+def compact(x, generated=True, ad_pipeline=None):
     """Return ordered CPU indices for a finite float32 CUDA matrix of token-by-frame costs."""
     if x.ndim != 2 or min(x.shape) == 0 or not x.is_cuda or x.dtype != torch.float32:
         raise ValueError("expected a nonempty float32 CUDA tensor with shape [tokens, frames]")
     x = x.contiguous()
     trace = torch.empty_like(x, dtype=torch.uint8)
     with torch.cuda.device(x.device):
-        kernel = compile_trace(*x.shape, x.device, generated)
+        kernel = compile_trace(*x.shape, x.device, generated, ad_pipeline=ad_pipeline)
         kernel[(1, 1, 1)](x, trace)
     return walk(trace.cpu().numpy())
 
 
-def hf_compact(matrix, generated=True):
+def hf_compact(matrix, generated=True, ad_pipeline=None):
     """Replace Transformers' NumPy DTW at its released CPU float64 API boundary."""
     if matrix.ndim != 2 or min(matrix.shape) == 0 or matrix.dtype != np.float64:
         raise ValueError("expected a nonempty float64 NumPy array with shape [tokens, frames]")
     costs = torch.from_numpy(np.ascontiguousarray(matrix)).cuda()
     trace = torch.empty_like(costs, dtype=torch.uint8)
-    kernel = compile_trace(*costs.shape, costs.device, generated, hf=True)
+    kernel = compile_trace(*costs.shape, costs.device, generated, hf=True, ad_pipeline=ad_pipeline)
     kernel[(1, 1, 1)](costs, trace)
     tokens, frames = walk(trace.cpu().numpy())
     return tokens, frames

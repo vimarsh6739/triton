@@ -14,9 +14,9 @@ def apply(kernel, inputs, outputs, input_shadows, output_shadows, block, warps):
     return launch(kernel, (*args, Const(n)), n, block, warps)
 
 
-def jvp(inputs, outputs, input_shadows, output_shadows):
-    return apply(forward, inputs, outputs, input_shadows, output_shadows, 128, 8)
+def jvp(inputs, outputs, input_shadows, output_shadows, kernel=forward):
+    return apply(kernel, inputs, outputs, input_shadows, output_shadows, 128, 8)
 
 
-def vjp(inputs, outputs, input_shadows, output_shadows):
-    return apply(reverse, inputs, outputs, input_shadows, output_shadows, 1024, 8)
+def vjp(inputs, outputs, input_shadows, output_shadows, kernel=reverse):
+    return apply(kernel, inputs, outputs, input_shadows, output_shadows, 1024, 8)

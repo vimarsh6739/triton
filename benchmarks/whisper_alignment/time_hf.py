@@ -107,7 +107,7 @@ def measure(asr, clip, method, scope):
     return ms
 
 
-def main():
+def main(argv=None, methods=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("audio", nargs="+", type=Path)
     parser.add_argument("--model", default="openai/whisper-tiny.en", help="model identifier or local model directory")
@@ -115,7 +115,7 @@ def main():
     parser.add_argument("--full-rounds", type=int, default=16)
     parser.add_argument("--dtw-rounds", type=int, default=40)
     parser.add_argument("--output", type=Path, required=True)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if min(args.full_rounds, args.dtw_rounds) < 1 or len({p.name for p in args.audio}) != len(args.audio):
         parser.error("provide positive round counts and unique recording names")
 
@@ -124,7 +124,8 @@ def main():
     dtype = next(asr.model.parameters()).dtype
     print(f"Transformers {transformers.__version__}, {dtype}, {torch.cuda.get_device_name()}", flush=True)
     stock = generation_whisper._dynamic_time_warping
-    methods = {"transformers": stock, "numba": numba_dtw, "compact_ad": hf_compact,
+    if methods is None:
+        methods = {"transformers": stock, "numba": numba_dtw, "compact_ad": hf_compact,
                "compact_hand": partial(hf_compact, generated=False)}
     check_semantics(methods)
     clips = []

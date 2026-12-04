@@ -59,7 +59,7 @@ def check_ties():
     print(f"Matched Whisper CUDA on {len(cases)} tie, singleton and shape checks.", flush=True)
 
 
-def run():
+def run(argv=None, methods=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("audio", nargs="+", type=Path)
     parser.add_argument("--model", default="tiny.en")
@@ -72,7 +72,7 @@ def run():
     parser.add_argument("--save-alignments", type=Path, help="save verified paths and word times under each clip stem")
     parser.add_argument("--check-ties", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if min(args.full_rounds, args.stage_rounds, args.alignment_rounds) < 1:
         parser.error("all round counts must be positive")
     if args.save_alignments and len({file.stem for file in args.audio}) != len(args.audio):
@@ -81,7 +81,8 @@ def run():
         check_ties()
     model = whisper.load_model(args.model, device="cuda", download_root=args.download_root)
     settings = dict(language=args.language, temperature=0.0, word_timestamps=True, verbose=None)
-    methods = {"whisper": timing.dtw_cuda, "compact_ad": compact, "compact_hand": lambda x: compact(x, generated=False)}
+    if methods is None:
+        methods = {"whisper": timing.dtw_cuda, "compact_ad": compact, "compact_hand": lambda x: compact(x, generated=False)}
     if args.full_path:
         from alignment import alignment_path
         methods["full_path_ad"] = alignment_path

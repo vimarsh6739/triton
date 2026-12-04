@@ -39,7 +39,7 @@ def _forward(costs, distance, TOKENS: tl.constexpr, FRAMES: tl.constexpr, WIDTH:
         diagonal(costs, distance, k, TOKENS, FRAMES, WIDTH)
 
 
-def alignment_gradient(costs, *, persistent=True):
+def alignment_gradient(costs, *, persistent=True, step_vjp=diagonal_vjp):
     """Return the terminal DTW cost and its gradient for finite, float32 CUDA costs."""
     if costs.ndim != 2 or min(costs.shape) < 1 or not costs.is_cuda or costs.dtype != torch.float32:
         raise ValueError("expected a nonempty float32 CUDA tensor with shape [tokens, frames]")
@@ -55,7 +55,7 @@ def alignment_gradient(costs, *, persistent=True):
     ddistance[-1, -1] = 1
     with torch.cuda.device(costs.device):
         if persistent:
-            forward, reverse = _persistent_kernels(tokens, frames, costs.device)
+            forward, reverse = _persistent_kernels(tokens, frames, costs.device, step_vjp)
             forward[(1, 1, 1)](costs, distance)
             reverse[(1, 1, 1)](costs, dcosts, distance, ddistance)
         else:
@@ -63,24 +63,24 @@ def alignment_gradient(costs, *, persistent=True):
             for k in range(2, tokens + frames + 1):
                 diagonal[(1,)](costs, distance, k, **options)
             for k in range(tokens + frames, 1, -1):
-                diagonal_vjp[(1,)](Duplicated(costs, dcosts), Duplicated(distance, ddistance), k, **options)
+                step_vjp[(1,)](Duplicated(costs, dcosts), Duplicated(distance, ddistance), k, **options)
     return distance[-1, -1], dcosts
 
 
-def alignment_path(costs, *, persistent=True):
+def alignment_path(costs, *, persistent=True, step_vjp=diagonal_vjp):
     """Return Whisper's 2 x path-length CPU array of token and frame indices."""
-    _, gradient = alignment_gradient(costs, persistent=persistent)
+    _, gradient = alignment_gradient(costs, persistent=persistent, step_vjp=step_vjp)
     # Both coordinates are nondecreasing, so row-major nonzeros are already in path order.
     return np.stack(np.nonzero(gradient.cpu().numpy()))
 
 
 @lru_cache
-def _persistent_kernels(tokens, frames, device):
+def _persistent_kernels(tokens, frames, device, step_vjp=diagonal_vjp):
     options = dict(TOKENS=tokens, FRAMES=frames, WIDTH=triton.next_power_of_2(tokens), num_warps=1)
     dummy = torch.empty(1, dtype=torch.float32, device=device)
     forward = _forward.warmup(dummy, dummy, grid=(1,), **options)
     # Compile the generic integer specialization so every diagonal can call the same step.
-    step = diagonal_vjp.warmup(Duplicated(dummy, dummy), Duplicated(dummy, dummy), 3, grid=(1,), **options)
+    step = step_vjp.warmup(Duplicated(dummy, dummy), Duplicated(dummy, dummy), 3, grid=(1,), **options)
     with TemporaryDirectory() as work:
         reverse = _reverse_sweep(step.asm["ttir"], tokens + frames, Path(work))
     return forward, reverse
