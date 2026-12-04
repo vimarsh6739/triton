@@ -63,7 +63,7 @@ def name_callee(module, helper, name):
 
 
 @functools.lru_cache(None)
-def value_kernel(group_primal, dtype, groups, k, h, eps, device):
+def value_kernel(group_primal, dtype, groups, k, h, eps, device, pipeline=None):
 
     target = driver.active.get_current_target()
     ptr = {torch.float32: "*fp32", torch.bfloat16: "*bf16", torch.float16: "*fp16"}[dtype]
@@ -78,8 +78,11 @@ def value_kernel(group_primal, dtype, groups, k, h, eps, device):
     forward = forward.replace(core, _make_public(core), 1)
     active = "enzyme_active,enzyme_active,enzyme_active"
     wrap = f"enzyme-wrap{{infn={core_name} outfn={adj_name} argTys={active} retTys=enzyme_active mode=ReverseModeCombined}}"
-    _, derivative = enzyme_call.run_pass_pipeline([], forward, "inline,canonicalize," + wrap +
-                                                  ",canonicalize,remove-unnecessary-enzyme-ops,canonicalize,cse,strip-debuginfo")
+    passes = "inline,canonicalize," + wrap + ",canonicalize,remove-unnecessary-enzyme-ops,canonicalize,cse,strip-debuginfo"
+    if pipeline is None:
+        _, derivative = enzyme_call.run_pass_pipeline([], forward, passes)
+    else:
+        derivative = pipeline.enzyme(forward, passes, adj_name)
     entry = _find_tt_func(wrapper, value_entry.__name__)
     adjoint = _find_tt_func(derivative, adj_name)
     locations = "\n".join(line for line in derivative.splitlines() if line.startswith("#loc"))

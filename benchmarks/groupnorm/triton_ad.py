@@ -32,13 +32,13 @@ def group_primal(X, W, B, Y, GROUPS: tl.constexpr, K: tl.constexpr, H: tl.conste
 
 class TiledGroupNorm(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, x, weight, bias, groups, eps, value_vjp):
+    def forward(ctx, x, weight, bias, groups, eps, value_vjp, pipeline):
         batch, channels, spatial = x.shape
         k = channels // groups
         ctx.grid = (batch * groups,)
         ctx.opts = dict(GROUPS=groups, K=k, H=spatial, CK=triton.next_power_of_2(k),
                         SH=triton.next_power_of_2(spatial))
-        ctx.eps, ctx.value_vjp = eps, value_vjp
+        ctx.eps, ctx.value_vjp, ctx.pipeline = eps, value_vjp, pipeline
         y = torch.empty_like(x)
         group_primal[ctx.grid](x, weight, bias, y, EPS=eps, **ctx.opts)
         ctx.save_for_backward(x, weight, bias)
@@ -54,27 +54,29 @@ class TiledGroupNorm(torch.autograd.Function):
 
             dx = torch.empty_like(x)
             opts = ctx.opts
-            kernel = value_kernel(group_primal, x.dtype, opts["GROUPS"], opts["K"], opts["H"], ctx.eps, x.device.index)
+            kernel = value_kernel(group_primal, x.dtype, opts["GROUPS"], opts["K"], opts["H"], ctx.eps, x.device.index, ctx.pipeline)
             kernel[ctx.grid + (1, 1)](x, weight, bias, dy, dx, dw, db)
         else:
             dx = torch.zeros_like(x)
-            autodiff(group_primal)[ctx.grid](
+            differentiate = autodiff if ctx.pipeline is None else ctx.pipeline.autodiff
+            differentiate(group_primal)[ctx.grid](
                 Duplicated(x, dx), Duplicated(weight, dw), Duplicated(bias, db),
                 Duplicated(torch.empty_like(x), dy.clone()), EPS=ctx.eps, **ctx.opts)
-        return dx, dw, db, None, None, None
+        return dx, dw, db, None, None, None, None
 
 
 class ADGroupNorm(LigerGroupNorm):
-    def __init__(self, *args, value_vjp, **kwargs):
+    def __init__(self, *args, value_vjp, pipeline=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.value_vjp = value_vjp
+        self.pipeline = pipeline
 
     def forward(self, x):
         if x.ndim < 3 or x.shape[1] != self.num_channels:
             raise ValueError("expected (batch, num_channels, spatial...)")
         tile = x.contiguous().reshape(x.shape[0], x.shape[1], -1)
         return TiledGroupNorm.apply(tile, self.weight, self.bias, self.num_groups,
-                                   self.variance_epsilon, self.value_vjp).reshape_as(x)
+                                   self.variance_epsilon, self.value_vjp, self.pipeline).reshape_as(x)
 
 
 if __name__ == "__main__":
