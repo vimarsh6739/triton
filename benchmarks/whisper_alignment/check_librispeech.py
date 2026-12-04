@@ -16,6 +16,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("shard", type=Path, help="LibriSpeech validation Parquet file listed in the README")
     parser.add_argument("--download-root", help="Whisper model cache")
+    parser.add_argument("--audio-dir", type=Path, help="Keep the eight FLAC recordings for timing")
     args = parser.parse_args()
     with duckdb.connect() as db:
         rows = db.execute(
@@ -28,8 +29,10 @@ def main():
     output = csv.writer(sys.stdout, lineterminator="\n")
     output.writerow(("recording", "matching_words", "alignment_windows", "matching_path_cells"))
     with TemporaryDirectory() as directory:
+        audio_dir = args.audio_dir or Path(directory)
+        audio_dir.mkdir(parents=True, exist_ok=True)
         for name, audio in rows:
-            clip = Path(directory) / f"{name}.flac"
+            clip = audio_dir / f"{name}.flac"
             clip.write_bytes(audio)
             result = compare(model, clip, "en", None)
             windows = result["alignments"]
