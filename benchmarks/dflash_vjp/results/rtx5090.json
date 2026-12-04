@@ -1,0 +1,327 @@
+{
+  "device": "NVIDIA GeForce RTX 5090",
+  "compute_capability": [
+    12,
+    0
+  ],
+  "torch": "2.12.0a0+git0d62256",
+  "triton": "3.9.0",
+  "cuda": "12.9",
+  "rows": 2048,
+  "num_warps": [
+    4
+  ],
+  "launches_per_replay": 32,
+  "minimum_warmup_rounds": 15,
+  "minimum_warmup_seconds": 0.25,
+  "rounds": 41,
+  "detach_shift": true,
+  "kernels": {
+    "2-w4": {
+      "hand": {
+        "cubin_sha256": "9364e192de2adcf4e2d7407ac22d0c8e3b28a4e3c79e8df910889d5142b3b5c2",
+        "registers_per_thread": 17,
+        "spills": 0,
+        "ttir_reductions": 4,
+        "ttir_atomics": 0,
+        "ptx_block_barriers": 0,
+        "ptx_shuffles": 4,
+        "max_abs_output_error": 3.144224720585953e-07,
+        "max_abs_dq_error": 5.662473111615884e-07,
+        "sass_sha256": "39fae34d5ac633d8a4302d843971c7b73d23c856a5b099ef2cae99c6718bbd05"
+      },
+      "ad_previous": {
+        "cubin_sha256": "dedd78a9cc897fe17a07dc39498ba21d12186b3e4fbea0a0b41a48607d7b7804",
+        "registers_per_thread": 18,
+        "spills": 0,
+        "ttir_reductions": 7,
+        "ttir_atomics": 1,
+        "ptx_block_barriers": 1,
+        "ptx_shuffles": 7,
+        "max_abs_output_error": 3.144224720585953e-07,
+        "max_abs_dq_error": 4.354859215460749e-07,
+        "sass_sha256": "9519938c1f2b175d89980b5bf05c6fad3a2659303baeb210060b37776efa8ef2"
+      },
+      "ad_default": {
+        "cubin_sha256": "4e0152b540fd4d693a8335ac916e9706b5ed2f5af161c8f170d0c800e96fa261",
+        "registers_per_thread": 18,
+        "spills": 0,
+        "ttir_reductions": 7,
+        "ttir_atomics": 1,
+        "ptx_block_barriers": 1,
+        "ptx_shuffles": 7,
+        "max_abs_output_error": 3.144224720585953e-07,
+        "max_abs_dq_error": 4.354859215460749e-07,
+        "sass_sha256": "9519938c1f2b175d89980b5bf05c6fad3a2659303baeb210060b37776efa8ef2"
+      },
+      "ad_detached": {
+        "cubin_sha256": "04982afc0e36165d3fee77074a9838e35b517ae6c926cda77c0a1ae78c3f46a5",
+        "registers_per_thread": 18,
+        "spills": 0,
+        "ttir_reductions": 5,
+        "ttir_atomics": 1,
+        "ptx_block_barriers": 1,
+        "ptx_shuffles": 5,
+        "max_abs_output_error": 3.144224720585953e-07,
+        "max_abs_dq_error": 4.632095984558049e-07,
+        "sass_sha256": "2c0ddd3c69278d72b5ab5be4302f5d059bf95c700f6fdc8767bc6db620a3b9e4"
+      },
+      "warmup_rounds": 820
+    },
+    "64-w4": {
+      "hand": {
+        "cubin_sha256": "e1a45c12c92cb1d4b0b6f1ceddf771680f3a9164804264c20a6937aaf715a584",
+        "registers_per_thread": 20,
+        "spills": 0,
+        "ttir_reductions": 4,
+        "ttir_atomics": 0,
+        "ptx_block_barriers": 7,
+        "ptx_shuffles": 24,
+        "max_abs_output_error": 1.8467280837874966e-07,
+        "max_abs_dq_error": 6.403965413515067e-07,
+        "sass_sha256": "edef1bc693e02b1035661de461cda28d26037e762ea46ed95a887811f4cf612e"
+      },
+      "ad_previous": {
+        "cubin_sha256": "d23987a6f357c77f4b0653a3d9b89f5b24e500aa8f381a6cf871feedfc735c05",
+        "registers_per_thread": 24,
+        "spills": 0,
+        "ttir_reductions": 7,
+        "ttir_atomics": 1,
+        "ptx_block_barriers": 14,
+        "ptx_shuffles": 42,
+        "max_abs_output_error": 1.8467280837874966e-07,
+        "max_abs_dq_error": 3.4346326271972316e-07,
+        "sass_sha256": "64f55e24da82e420814190fc08236a17b17fd61a1370bee4fbdf372f025abbec"
+      },
+      "ad_default": {
+        "cubin_sha256": "aff54f18b8e2c1da9aa1bc07da268c79e3488ccd94493f0f6f2ef4f37dccced5",
+        "registers_per_thread": 24,
+        "spills": 0,
+        "ttir_reductions": 7,
+        "ttir_atomics": 1,
+        "ptx_block_barriers": 14,
+        "ptx_shuffles": 42,
+        "max_abs_output_error": 1.8467280837874966e-07,
+        "max_abs_dq_error": 3.4346326271972316e-07,
+        "sass_sha256": "64f55e24da82e420814190fc08236a17b17fd61a1370bee4fbdf372f025abbec"
+      },
+      "ad_detached": {
+        "cubin_sha256": "41241ddf419baae7cb5bc432775a11948e5af73ac6edb2cab842edaab26ae031",
+        "registers_per_thread": 23,
+        "spills": 0,
+        "ttir_reductions": 5,
+        "ttir_atomics": 1,
+        "ptx_block_barriers": 10,
+        "ptx_shuffles": 30,
+        "max_abs_output_error": 1.8467280837874966e-07,
+        "max_abs_dq_error": 7.65969984828363e-07,
+        "sass_sha256": "d998fceda5332ca8b4aa1c6099f5072e9e40c57371c33e8594411ea6daa559a2"
+      },
+      "warmup_rounds": 483
+    },
+    "256-w4": {
+      "hand": {
+        "cubin_sha256": "fc78a82f030433d69abdcb9838b5b681637f250b2dab72f31852f964d0fd2d4c",
+        "registers_per_thread": 20,
+        "spills": 0,
+        "ttir_reductions": 4,
+        "ttir_atomics": 0,
+        "ptx_block_barriers": 7,
+        "ptx_shuffles": 28,
+        "max_abs_output_error": 2.328930082118319e-07,
+        "max_abs_dq_error": 8.214580943244343e-07,
+        "sass_sha256": "c91dbbbc163c3c5cc204157c4c1b37330d6ef284dd25c1ac80f0bc4dd38b05b0"
+      },
+      "ad_previous": {
+        "cubin_sha256": "7f3e26dca3e079bbd95e23616a8d8b99cc0a620a1c6e1ffd9c7f58a0960d4995",
+        "registers_per_thread": 28,
+        "spills": 0,
+        "ttir_reductions": 7,
+        "ttir_atomics": 1,
+        "ptx_block_barriers": 14,
+        "ptx_shuffles": 49,
+        "max_abs_output_error": 2.328930082118319e-07,
+        "max_abs_dq_error": 3.7294217702932286e-07,
+        "sass_sha256": "3e10b1c85c67309327cd8e474d87838636cb70c96221b2642279ca3ad160d08b"
+      },
+      "ad_default": {
+        "cubin_sha256": "7f9f50ac6e07845af7e8a8a40b6481bcaef2332d1819ed297e614fa2ccb22b0d",
+        "registers_per_thread": 28,
+        "spills": 0,
+        "ttir_reductions": 7,
+        "ttir_atomics": 1,
+        "ptx_block_barriers": 14,
+        "ptx_shuffles": 49,
+        "max_abs_output_error": 2.328930082118319e-07,
+        "max_abs_dq_error": 3.7294217702932286e-07,
+        "sass_sha256": "3e10b1c85c67309327cd8e474d87838636cb70c96221b2642279ca3ad160d08b"
+      },
+      "ad_detached": {
+        "cubin_sha256": "26583de4d19ed2006bbcf90743e86d4c55f1b85803d0bca64db11296e66bf967",
+        "registers_per_thread": 25,
+        "spills": 0,
+        "ttir_reductions": 5,
+        "ttir_atomics": 1,
+        "ptx_block_barriers": 10,
+        "ptx_shuffles": 35,
+        "max_abs_output_error": 2.328930082118319e-07,
+        "max_abs_dq_error": 5.736693462488063e-07,
+        "sass_sha256": "6572211ae7a1d263cfa70a81459780ecbf53fdf287526d855cfa312fb7c0474a"
+      },
+      "warmup_rounds": 457
+    },
+    "1024-w4": {
+      "hand": {
+        "cubin_sha256": "44262038867f8b1ce48ec340381245aa41b1e0fe3c1384f9f9368b5e55bad912",
+        "registers_per_thread": 38,
+        "spills": 0,
+        "ttir_reductions": 4,
+        "ttir_atomics": 0,
+        "ptx_block_barriers": 7,
+        "ptx_shuffles": 28,
+        "max_abs_output_error": 2.553742977084994e-07,
+        "max_abs_dq_error": 5.861762176762042e-07,
+        "sass_sha256": "b31ce2b6f57d541f027188ba70aae8a18a1572a0bbb1f648c3a6b9affd4646cf"
+      },
+      "ad_previous": {
+        "cubin_sha256": "fbde534c6fe0cc60572e83612ac6709ddd39fd7ff591448d9d36c1c675788de9",
+        "registers_per_thread": 56,
+        "spills": 0,
+        "ttir_reductions": 7,
+        "ttir_atomics": 1,
+        "ptx_block_barriers": 14,
+        "ptx_shuffles": 49,
+        "max_abs_output_error": 2.553742977084994e-07,
+        "max_abs_dq_error": 3.8317150607980466e-07,
+        "sass_sha256": "f1345249f59622726d803ef932ec1c08234c937a942cf48130dc3614673642bb"
+      },
+      "ad_default": {
+        "cubin_sha256": "d0f04ed2427572b9570a8fc1cc46019a73ba0bfac555f79e42991b38b0999999",
+        "registers_per_thread": 56,
+        "spills": 0,
+        "ttir_reductions": 7,
+        "ttir_atomics": 1,
+        "ptx_block_barriers": 14,
+        "ptx_shuffles": 49,
+        "max_abs_output_error": 2.553742977084994e-07,
+        "max_abs_dq_error": 3.8317150607980466e-07,
+        "sass_sha256": "f1345249f59622726d803ef932ec1c08234c937a942cf48130dc3614673642bb"
+      },
+      "ad_detached": {
+        "cubin_sha256": "394edb9ed86788fb066392e010a8794790968d860c20b819167656f5cd074384",
+        "registers_per_thread": 47,
+        "spills": 0,
+        "ttir_reductions": 5,
+        "ttir_atomics": 1,
+        "ptx_block_barriers": 10,
+        "ptx_shuffles": 35,
+        "max_abs_output_error": 2.553742977084994e-07,
+        "max_abs_dq_error": 3.8317150607980466e-07,
+        "sass_sha256": "7e44e1b15064466943c0c212c6e83b5014e3467fa87f676847109acac9e3e19a"
+      },
+      "warmup_rounds": 348
+    },
+    "4096-w4": {
+      "hand": {
+        "cubin_sha256": "83a522150498a9a43b224bf9db94fd1600759c8496fcff5a3c059a383b94ab06",
+        "registers_per_thread": 120,
+        "spills": 0,
+        "ttir_reductions": 4,
+        "ttir_atomics": 0,
+        "ptx_block_barriers": 7,
+        "ptx_shuffles": 28,
+        "max_abs_output_error": 6.91435335653523e-08,
+        "max_abs_dq_error": 2.8083333025730184e-07,
+        "sass_sha256": "457528c33eb7158e351f0d1551683e6ebfa1db99435c5ab274ca9d2fb695e77a"
+      },
+      "ad_previous": {
+        "cubin_sha256": "0e005d4d8ab5baa492a28c8beb5957478c3dbc3212081a88cbae07e3f8b46c9b",
+        "registers_per_thread": 217,
+        "spills": 0,
+        "ttir_reductions": 7,
+        "ttir_atomics": 1,
+        "ptx_block_barriers": 14,
+        "ptx_shuffles": 49,
+        "max_abs_output_error": 6.91435335653523e-08,
+        "max_abs_dq_error": 2.445624929237056e-07,
+        "sass_sha256": "5a4e0d83c6e0ed9de9b406ef1e61823a181fde1ea351446a4646c964b6f81985"
+      },
+      "ad_default": {
+        "cubin_sha256": "a8b08fdab6ff9949dffb177d505bf0a3bbfef156d8fd4e0c1e14c9e7745aafdf",
+        "registers_per_thread": 217,
+        "spills": 0,
+        "ttir_reductions": 7,
+        "ttir_atomics": 1,
+        "ptx_block_barriers": 14,
+        "ptx_shuffles": 49,
+        "max_abs_output_error": 6.91435335653523e-08,
+        "max_abs_dq_error": 2.445624929237056e-07,
+        "sass_sha256": "5a4e0d83c6e0ed9de9b406ef1e61823a181fde1ea351446a4646c964b6f81985"
+      },
+      "ad_detached": {
+        "cubin_sha256": "6199ded1a41ed648ab9459b516008de9e766c8447051d6f9da9fc5ad85b0bfae",
+        "registers_per_thread": 167,
+        "spills": 0,
+        "ttir_reductions": 5,
+        "ttir_atomics": 1,
+        "ptx_block_barriers": 10,
+        "ptx_shuffles": 35,
+        "max_abs_output_error": 6.91435335653523e-08,
+        "max_abs_dq_error": 2.9193546879913157e-07,
+        "sass_sha256": "73f321f2bae60c21c3f59b21a2ea3bc83bc1ed0fd01853800c58e4999b3997e7"
+      },
+      "warmup_rounds": 117
+    },
+    "8192-w4": {
+      "hand": {
+        "cubin_sha256": "fdcd42a2ee358931a11aa811f344996279a1671168d20118a9e40a6fc2beec97",
+        "registers_per_thread": 236,
+        "spills": 0,
+        "ttir_reductions": 4,
+        "ttir_atomics": 0,
+        "ptx_block_barriers": 7,
+        "ptx_shuffles": 28,
+        "max_abs_output_error": 1.398449802347823e-07,
+        "max_abs_dq_error": 1.468016967293151e-07,
+        "sass_sha256": "dd14582353b8a4121cb2b8d4eb5ab6fbffc9444f2f3a731b3b70ac1166d3d8c3"
+      },
+      "ad_previous": {
+        "cubin_sha256": "cce216cee5df0fe4305da42df9a748aa4115fa941ea74bcb7c8209b246dd74b4",
+        "registers_per_thread": 255,
+        "spills": 130,
+        "ttir_reductions": 7,
+        "ttir_atomics": 1,
+        "ptx_block_barriers": 14,
+        "ptx_shuffles": 49,
+        "max_abs_output_error": 1.398449802347823e-07,
+        "max_abs_dq_error": 1.7480245502812797e-07,
+        "sass_sha256": "f5f7b7d3108c84779443f38eef7328a425e5fed4fd9761697439c51add11aad4"
+      },
+      "ad_default": {
+        "cubin_sha256": "9660724fed7e99e67edf98668bdf57bda5023f5bd0b92effb06d99b804673922",
+        "registers_per_thread": 255,
+        "spills": 130,
+        "ttir_reductions": 7,
+        "ttir_atomics": 1,
+        "ptx_block_barriers": 14,
+        "ptx_shuffles": 49,
+        "max_abs_output_error": 1.398449802347823e-07,
+        "max_abs_dq_error": 1.7480245502812797e-07,
+        "sass_sha256": "f5f7b7d3108c84779443f38eef7328a425e5fed4fd9761697439c51add11aad4"
+      },
+      "ad_detached": {
+        "cubin_sha256": "a17f774971d9beebb8ff0df0ae66728dd411c086b0482fb76b0295797c8e5a23",
+        "registers_per_thread": 255,
+        "spills": 24,
+        "ttir_reductions": 5,
+        "ttir_atomics": 1,
+        "ptx_block_barriers": 10,
+        "ptx_shuffles": 35,
+        "max_abs_output_error": 1.398449802347823e-07,
+        "max_abs_dq_error": 1.6090772025911804e-07,
+        "sass_sha256": "120d5ea117a1c54a6d3fe4e1cb1d28ee008a82633dc93e4e6808420d5cd1338b"
+      },
+      "warmup_rounds": 23
+    }
+  }
+}
