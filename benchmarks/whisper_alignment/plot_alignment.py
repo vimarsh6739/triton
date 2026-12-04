@@ -55,7 +55,7 @@ def plot(directory, output, highlight):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("save_dir", type=Path, help="Directory written by check_whisper.py --save-dir")
+    parser.add_argument("save_dir", type=Path, help="Per-clip directory written by time_compact.py --save-alignments")
     parser.add_argument("output", type=Path)
     parser.add_argument("--highlight", help="Mark occurrences of a word above the path")
     args = parser.parse_args()
