@@ -28,13 +28,13 @@ def detector_loss(phase, transfer_real, transfer_imag, target, loss, N: tl.const
 _reverse = autodiff(detector_loss, mode="ReverseModeCombined")
 
 
-def phase_gradient(phase, transfer_real, transfer_imag, target, weights):
+def phase_gradient(phase, transfer_real, transfer_imag, target, weights, reverse=_reverse):
     """Differentiate the weighted sum of per-sample losses with respect to phase."""
     samples, emitters = transfer_real.shape
     losses = torch.empty_like(target)
     grad_phase = torch.zeros_like(phase)
     # The store pullback consumes its seed. Keep the weights for the next step.
-    _reverse[(samples,)](
+    reverse[(samples,)](
         Duplicated(phase, grad_phase), Const(transfer_real), Const(transfer_imag),
         Const(target), Duplicated(losses, weights.clone()), N=emitters, BLOCK=triton.next_power_of_2(emitters),
     )

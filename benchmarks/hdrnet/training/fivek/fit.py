@@ -43,7 +43,7 @@ def evaluate(job, pairs):
     return torch.stack(losses).double().cpu().numpy()
 
 
-def main():
+def main(argv=None, methods=("compiled", "cuda", "ttir"), **job_options):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkpoint", type=Path, help="training.export checkpoint NPZ")
     parser.add_argument("images", type=Path, help="paired images from training.fivek.prepare")
@@ -52,7 +52,7 @@ def main():
     parser.add_argument("--epochs", type=int, default=4)
     parser.add_argument("--rounds", type=int, default=7)
     parser.add_argument("--repeat-reference", action="store_true", help="repeat compiled PyTorch from identical weights")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if min(args.epochs, args.rounds) < 1:
         parser.error("epochs and rounds must be positive")
     args.output.mkdir(exist_ok=True, parents=True)
@@ -60,7 +60,7 @@ def main():
     torch.backends.cudnn.allow_tf32 = False
     train, test = read_pairs(args.images, args.short_edge)
     with np.load(args.checkpoint) as checkpoint:
-        jobs = {name: Job(name, checkpoint, 1e-4) for name in ("compiled", "cuda", "ttir")}
+        jobs = {name: Job(name, checkpoint, 1e-4, **job_options) for name in methods}
         if args.repeat_reference:
             jobs["compiled_repeat"] = Job("compiled", checkpoint, 1e-4)
         oracle = Job("eager", checkpoint, 1e-4)

@@ -2,7 +2,7 @@ import torch
 import triton
 import triton.language as tl
 
-from common import GroupNorm, group_indices
+from .common import GroupNorm, group_indices
 
 
 @triton.jit

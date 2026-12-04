@@ -14,6 +14,7 @@ import sys
 import torch
 
 # Use the same split, week bins and centering as the full training benchmark.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.append(str(Path(__file__).resolve().parents[2] / "movielens"))
 from ratings import ARCHIVE_SHA256, load_ratings
 
@@ -155,8 +156,7 @@ def main():
     import triton
     from triton.backends.nvidia.compiler import get_ptxas_version
     from triton.runtime.cache import triton_key
-    import generated
-    import handwritten
+    from code_comparison.movielens import generated, handwritten
 
     methods = {"generated": generated.differentiate, "handwritten": handwritten.differentiate}
     print(torch.cuda.get_device_properties(0), flush=True)

@@ -22,7 +22,7 @@ from triton_ad import slice_apply as triton_slice
 
 
 class Job:
-    def __init__(self, name, checkpoint, learning_rate):
+    def __init__(self, name, checkpoint, learning_rate, ttir_slice=triton_slice):
         self.net = HDRNet(checkpoint).cuda()
         self.optimizer = torch.optim.Adam(self.net.parameters(), lr=learning_rate, fused=True)
         self.initial = {k: p.detach().clone() for k, p in self.net.named_parameters()}
@@ -35,7 +35,7 @@ class Job:
             operator = native if name == "eager" else torch.compile(native, fullgraph=True, dynamic=False)
         else:
             predictor = torch.compile(self.net.coefficient_grid, fullgraph=True, dynamic=False)
-            slice_apply = {"cuda": cuda_slice, "ttir": triton_slice}[name]
+            slice_apply = {"cuda": cuda_slice, "ttir": ttir_slice}[name]
             loss = torch.compile(F.mse_loss, fullgraph=True, dynamic=False)
 
             def operator(low, guide, image, target):
