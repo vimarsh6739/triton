@@ -12,6 +12,6 @@ Each folder lists its upstream revision, inputs and run commands where applicabl
 | Attention | [PyTorch FlexAttention JVP](flex_attention_jvp/), [Triton tutorial Q/K/V backward](attention/) and [EAGLE-3 split-merge backward](eagle3/) |
 | Speculative decode controls | [Two-key teaching example](dflash_replay/), [batched query VJP](dflash_vjp/) and [actual DFlash window kernel](dflash_window_vjp/). The window kernel compiles forward. Its reverse still needs loop-tape lowering. |
 | Recurrent layers and normalization | [FLA Gated DeltaNet JVP](gated_delta_jvp/), [tile selection](gated_delta_schedule/), [FLA Q/K normalization](fla_norm/), [Liger SwiGLU](liger_swiglu/) and [Liger GroupNorm](groupnorm/) |
-| AD comparisons | [GradBench LogSumExp](gradbench_lse/), [softmax scheduling and numerical error](ttir_study/), [source size versus runtime](code_comparison/) and [JVPs of the six original Triton tutorials](../benchmark/) |
+| AD comparisons | [GradBench LogSumExp](gradbench_lse/), [softmax scheduling and numerical error](ttir_study/) and [source size versus runtime](code_comparison/) |
 
 The workload READMEs link earlier measurements where available. [Benchmark sources, raw runs and figures before cleanup](https://github.com/vimarsh6739/triton/tree/b6493689730d174614c16a14a6be97ede816466d/benchmarks).

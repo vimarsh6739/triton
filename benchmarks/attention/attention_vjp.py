@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import importlib
 import math
 import statistics
 from pathlib import Path
@@ -105,7 +106,7 @@ def launch(case, tensors, out, gradients, seed, causal, keep_temps=False, stats=
                 return [kernel[(1, b * h, 1)](*args, **kwargs, QUERY_BLOCK=i) for i in range(n // 64)]
             schedule = {"pre_ad": unroll_schedule(n)} if case == "tutorial-pre-ad" else {}
             return ad.autodiff(attention, keep_temps=keep_temps, **schedule)[(n // 64, b * h, 1)](*args, **kwargs)
-        from attention_tutorial_static import tutorial as kernel
+        kernel = importlib.import_module("06-fused-attention")._attn_fwd
         args = (ad.Const(d**-0.5), ad.Duplicated(m, dm), ad.Const(b), ad.Const(h), *active,
                 ad.Duplicated(out, seed))
         return ad.autodiff(kernel, keep_temps=keep_temps)[(n // 64, b * h, 1)](

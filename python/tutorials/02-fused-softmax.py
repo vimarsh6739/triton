@@ -183,12 +183,11 @@ def softmax(x):
 # We make sure that we test our kernel on a matrix with an irregular number of rows and columns.
 # This will allow us to verify that our padding mechanism works.
 
-if __name__ == "__main__":
-    torch.manual_seed(0)
-    x = torch.randn(1823, 781, device=DEVICE)
-    y_triton = softmax(x)
-    y_torch = torch.softmax(x, axis=1)
-    assert torch.allclose(y_triton, y_torch), (y_triton, y_torch)
+torch.manual_seed(0)
+x = torch.randn(1823, 781, device=DEVICE)
+y_triton = softmax(x)
+y_torch = torch.softmax(x, axis=1)
+assert torch.allclose(y_triton, y_torch), (y_triton, y_torch)
 
 # %%
 # As expected, the results are identical.
@@ -225,8 +224,7 @@ def benchmark(M, N, provider):
     return gbps(ms)
 
 
-if __name__ == "__main__":
-    benchmark.run(show_plots=True, print_data=True)
+benchmark.run(show_plots=True, print_data=True)
 
 # %%
 # In the above plot, we can see that:

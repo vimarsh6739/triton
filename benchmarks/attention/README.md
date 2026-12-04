@@ -1,11 +1,11 @@
 # Causal attention backward
 
-The descriptor tests use the existing [fused-attention tutorial](../../python/tutorials/06-fused-attention.py). The optional query-block constant specializes its schedule before differentiation. The bounded pointer kernels in [attention_vjp.py](attention_vjp.py) isolate what happens when the key loop is rolled or unrolled. Each run checks the primal and all Q/K/V gradients against FP64 PyTorch attention.
+The forward- and reverse-mode checks share [this benchmark’s fused-attention kernel](06-fused-attention.py). Its optional query-block constant specializes the schedule before differentiation. The bounded pointer kernels in [attention_vjp.py](attention_vjp.py) isolate what happens when the key loop is rolled or unrolled. The reverse runs check the primal and all Q/K/V gradients against FP64 PyTorch attention.
 
 Run from the repository root with CUDA PyTorch and the Triton AD frontend and Enzyme-JAX extension. The scheduled cases require the [Transform hooks](https://github.com/vimarsh6739/triton/tree/03bead828c7dbf4c6b478449eb27fcab6c8bc352).
 
 ```sh
-python benchmark/06-fused-attention.py
+python benchmarks/attention/06-fused-attention.py
 python benchmarks/attention/attention_vjp.py tutorial-query-blocks --batch 2 --heads 8 --n 128
 python benchmarks/attention/attention_vjp.py stream-pre-ad --n 113 --timings timing.csv
 python benchmarks/attention/plot_attention_vjp.py timing.csv latency.png

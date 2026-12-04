@@ -5,13 +5,30 @@ import torch
 
 import triton
 import triton.experimental as texp
+import triton.language as tl
 
-from _common import assert_close, check_ir, load_tutorial, run
+from _common import assert_close, check_ir, run
 
 
-tutorial = load_tutorial(__file__)
-DEVICE = tutorial.DEVICE
-add_kernel = tutorial.add_kernel
+DEVICE = triton.runtime.driver.active.get_active_torch_device()
+
+
+@triton.jit
+def add_kernel(
+    x_ptr,
+    y_ptr,
+    output_ptr,
+    n_elements,
+    BLOCK_SIZE: tl.constexpr,
+):
+    pid = tl.program_id(axis=0)
+    block_start = pid * BLOCK_SIZE
+    offsets = block_start + tl.arange(0, BLOCK_SIZE)
+    mask = offsets < n_elements
+    x = tl.load(x_ptr + offsets, mask=mask)
+    y = tl.load(y_ptr + offsets, mask=mask)
+    output = x + y
+    tl.store(output_ptr + offsets, output, mask=mask)
 
 
 def benchmark():

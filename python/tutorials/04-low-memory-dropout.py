@@ -32,6 +32,7 @@ In doing so, you will learn about:
 #
 # Let's first take a look at the baseline implementation.
 
+import tabulate
 import torch
 
 import triton
@@ -72,20 +73,17 @@ def dropout(x, x_keep, p):
 
 
 # Input tensor
-if __name__ == "__main__":
-    import tabulate
-
-    x = torch.randn(size=(10, ), device=DEVICE)
-    # Dropout mask
-    p = 0.5
-    x_keep = (torch.rand(size=(10, ), device=DEVICE) > p).to(torch.int32)
-    #
-    output = dropout(x, x_keep=x_keep, p=p)
-    print(tabulate.tabulate([
-        ["input"] + x.tolist(),
-        ["keep mask"] + x_keep.tolist(),
-        ["output"] + output.tolist(),
-    ]))
+x = torch.randn(size=(10, ), device=DEVICE)
+# Dropout mask
+p = 0.5
+x_keep = (torch.rand(size=(10, ), device=DEVICE) > p).to(torch.int32)
+#
+output = dropout(x, x_keep=x_keep, p=p)
+print(tabulate.tabulate([
+    ["input"] + x.tolist(),
+    ["keep mask"] + x_keep.tolist(),
+    ["output"] + output.tolist(),
+]))
 
 # %%
 # Seeded dropout
@@ -142,20 +140,19 @@ def seeded_dropout(x, p, seed):
     return output
 
 
-if __name__ == "__main__":
-    x = torch.randn(size=(10, ), device=DEVICE)
-    # Compare this to the baseline - dropout mask is never instantiated!
-    output = seeded_dropout(x, p=0.5, seed=123)
-    output2 = seeded_dropout(x, p=0.5, seed=123)
-    output3 = seeded_dropout(x, p=0.5, seed=512)
+x = torch.randn(size=(10, ), device=DEVICE)
+# Compare this to the baseline - dropout mask is never instantiated!
+output = seeded_dropout(x, p=0.5, seed=123)
+output2 = seeded_dropout(x, p=0.5, seed=123)
+output3 = seeded_dropout(x, p=0.5, seed=512)
 
-    print(
-        tabulate.tabulate([
-            ["input"] + x.tolist(),
-            ["output (seed = 123)"] + output.tolist(),
-            ["output (seed = 123)"] + output2.tolist(),
-            ["output (seed = 512)"] + output3.tolist(),
-        ]))
+print(
+    tabulate.tabulate([
+        ["input"] + x.tolist(),
+        ["output (seed = 123)"] + output.tolist(),
+        ["output (seed = 123)"] + output2.tolist(),
+        ["output (seed = 512)"] + output3.tolist(),
+    ]))
 
 # %%
 # Et Voilà! We have a triton kernel that applies the same dropout mask provided the seed is the same!
