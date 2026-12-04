@@ -97,12 +97,12 @@ def print_listing(fig, x, y, rows, color):
         put(fig, x + 0.11, position - 0.009, line, size=8.45, color=color, family="DejaVu Sans Mono")
 
 
-def read_timings(example):
+def read_timings(example, results):
     """Summarize seed medians; keep independent input seeds visible in the CSV."""
     summaries = []
     for file, scope, mode in example.scopes:
         groups = defaultdict(list)
-        with (ROOT / example.directory / file).open() as handle:
+        with (results / example.directory / file).open() as handle:
             for row in csv.DictReader(handle):
                 if mode and row["mode"] != mode:
                     continue
@@ -117,7 +117,7 @@ def read_timings(example):
 
 def timing_table(fig, y, example, summaries):
     put(fig, 0.40, y, "GPU time per call", size=16, weight="bold")
-    put(fig, 0.40, y + 0.32, "Microseconds  ·  median of two seed medians  ·  CUDA graphs on RTX 5090", color=MUTED)
+    put(fig, 0.40, y + 0.32, "Microseconds  ·  median of two seed medians  ·  CUDA graphs", color=MUTED)
     columns = ["generated", "handwritten"]
     if example.directory == "groupnorm":
         columns.append("liger")
@@ -141,13 +141,13 @@ def timing_table(fig, y, example, summaries):
     put(fig, 0.4, y + 0.12, example.timing_note, size=9.7, color=MUTED)
 
 
-def draw(example, output):
+def draw(example, output, results):
     base = ROOT / example.directory
     common = base / example.shared
     methods = [("generated", base / "generated.py", AD, AD_BG),
                ("handwritten", base / example.handwritten, HAND, HAND_BG)]
     shared_count = len(read_source(common))
-    summaries = read_timings(example)
+    summaries = read_timings(example, results)
     code_top = 2.12
     longest = max(len(listing(path)) for _, path, _, _ in methods)
     timing_top = code_top + 0.151 * longest + 0.32
@@ -196,13 +196,14 @@ def write_csv(path, rows):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--results", type=Path, required=True, help="parent of the three benchmark output directories")
     parser.add_argument("--output", type=Path, default=ROOT / "figures")
     args = parser.parse_args()
     args.output.mkdir(exist_ok=True, parents=True)
     mpl.rcParams.update({"font.family": "DejaVu Sans", "pdf.fonttype": 42})
     counts, timings = [], []
     for example in EXAMPLES:
-        sources, medians = draw(example, args.output)
+        sources, medians = draw(example, args.output, args.results)
         counts.extend(sources)
         timings.extend(medians)
     write_csv(args.output / "source-counts.csv", counts)
