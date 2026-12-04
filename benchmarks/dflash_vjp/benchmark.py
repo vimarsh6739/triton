@@ -43,7 +43,7 @@ def hand_combined(q, k, v, out, dout, dq, N: tl.constexpr, BLOCK: tl.constexpr):
     tl.store(dq + row, tl.load(dq + row) + seed * derivative)
 
 
-def make_launchers(q, k, v, warps, detach_shift):
+def make_launchers(q, k, v, warps, detach_shift, *, differentiate=autodiff, method=None):
     rows, keys = k.shape
     options = dict(N=keys, BLOCK=triton.next_power_of_2(keys), num_warps=warps)
 
@@ -51,12 +51,17 @@ def make_launchers(q, k, v, warps, detach_shift):
         return hand_combined[(rows,)](q, k, v, out, dout, dq, **options)
 
     def generated(**kwargs):
-        reverse = autodiff(serve, mode="ReverseModeCombined", **kwargs)
+        reverse = differentiate(serve, mode="ReverseModeCombined", **kwargs)
 
         def launch(out, dout, dq):
             return reverse[(rows,)](Duplicated(q, dq), Const(k), Const(v), Duplicated(out, dout), **options)
 
         return launch
+
+    if method == "hand":
+        return {"hand": hand}
+    if method == "generated":
+        return {"generated": generated()}
 
     # An explicit empty hook keeps the pre-existing reverse pipeline. Omitting
     # hooks exercises the public default on the fixed-pipeline frontend.
@@ -75,7 +80,7 @@ def reference(q, k, v, seed):
     return out.detach(), grad
 
 
-def measure_shape(args, keys, warps, writer, metadata):
+def measure_shape(args, keys, warps, writer, metadata, *, differentiate=autodiff, method=None):
     rows, launches = args.rows, args.launches
     gen = torch.Generator(device="cuda").manual_seed(137 + keys)
     q = torch.randn(rows, generator=gen, device="cuda").clamp(-2.5, 2.5)
@@ -92,7 +97,7 @@ def measure_shape(args, keys, warps, writer, metadata):
     douts = torch.empty_like(seeds)
     grads = torch.empty_like(seeds)
     outputs = torch.empty_like(seeds)
-    launchers = make_launchers(q, k, v, warps, args.detach_shift)
+    launchers = make_launchers(q, k, v, warps, args.detach_shift, differentiate=differentiate, method=method)
     graphs = {}
     timing = {name: [] for name in launchers}
     shape_metadata = {}
@@ -162,6 +167,9 @@ def measure_shape(args, keys, warps, writer, metadata):
     metadata[f"{keys}-w{warps}"] = shape_metadata
     summary = [f"{name} {statistics.median(times):.3f} us" for name, times in timing.items()]
     print(f"keys={keys:5d} warps={warps:2d}  " + "  ".join(summary), flush=True)
+
+
+    return timing
 
 
 def main():

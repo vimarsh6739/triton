@@ -8,7 +8,7 @@ import types
 from pathlib import Path
 
 import torch
-from triton.experimental import Const, Duplicated, TTIRTransform, autodiff
+from triton.experimental import Const, Duplicated, autodiff
 from torch.nn import functional as F
 from torch.nn.attention import SDPBackend, sdpa_kernel
 
@@ -29,7 +29,7 @@ def load_kernel(path):
     return module
 
 
-def check_decode(kernel, prefix, splits):
+def check_decode(kernel, prefix, splits, case=None):
     heads, kv_heads, dim = 32, 8, 128
     capacity = prefix * 2 + 33
     torch.manual_seed(901 + prefix)
@@ -52,8 +52,13 @@ def check_decode(kernel, prefix, splits):
     lse = torch.empty_like(partials[..., 0], memory_format=torch.contiguous_format)
     indptr = torch.tensor([0, prefix + 1], device="cuda", dtype=torch.int32)
     split_count = torch.tensor([splits], device="cuda", dtype=torch.int32)
-    kernel.decode_attention_fwd(q.detach(), key_pool, value_pool, output, indptr, slots.int(),
-                                partials, lse, split_count, splits, dim ** -0.5, 1.0, 1.0)
+    indices = slots.int()
+
+    def forward():
+        kernel.decode_attention_fwd(q.detach(), key_pool, value_pool, output, indptr, indices,
+                                    partials, lse, split_count, splits, dim ** -0.5, 1.0, 1.0)
+
+    forward()
 
     # With one current token every preceding slot is visible. Only current Q/K/V
     # receive gradients in the TTS fallback. The history is constant.
@@ -72,8 +77,11 @@ def check_decode(kernel, prefix, splits):
     print(f"Prefix {prefix}, {splits} split(s), forward relative L2 {rel_error.item():.5g}")
     print(f"Reference gradient norms: Q={grad_norms[0]:.4g}, K={grad_norms[1]:.4g}, V={grad_norms[2]:.4g}")
 
+    if case is not None:
+        case.record(f'{prefix} history tokens', 'upstream grouped decode forward', 'SGLang', case.time(forward))
 
-def check_merge(reverse, tokens, splits, active):
+
+def check_merge(reverse, tokens, splits, active, case=None):
     heads, max_splits, dim = 32, 4, 128
     torch.manual_seed(111)
     values = torch.randn(1, heads, max_splits, dim, device="cuda")
@@ -84,27 +92,47 @@ def check_merge(reverse, tokens, splits, active):
     output_seed = seed.clone()
     indptr = torch.tensor([0, tokens], device="cuda", dtype=torch.int32)
     counts = torch.tensor([splits], device="cuda", dtype=torch.int32)
-    compiled = reverse[(1, heads)](
-        Duplicated(values, dvalues), Duplicated(lse, dlse), Duplicated(output, output_seed),
-        1.0, Const(indptr), Const(counts), None,
-        values.stride(0), values.stride(1), values.stride(2), output.stride(0), output.stride(1),
-        MAX_KV_SPLITS=max_splits, MIN_BLOCK_KV=32, BLOCK_DV=dim, Lv=dim, HAS_SINK=False,
-        USE_PDL=False, num_warps=4, num_stages=2,
-    )
+
+    def generated():
+        return reverse[(1, heads)](
+            Duplicated(values, dvalues), Duplicated(lse, dlse), Duplicated(output, output_seed),
+            1.0, Const(indptr), Const(counts), None,
+            values.stride(0), values.stride(1), values.stride(2), output.stride(0), output.stride(1),
+            MAX_KV_SPLITS=max_splits, MIN_BLOCK_KV=32, BLOCK_DV=dim, Lv=dim, HAS_SINK=False,
+            USE_PDL=False, num_warps=4, num_stages=2,
+        )
+
+    def reset():
+        dvalues.zero_()
+        dlse.zero_()
+        output_seed.copy_(seed)
+
+    def replay(v, log_z):
+        ref = (v[:, :, :active] * log_z[:, :, :active].softmax(-1).unsqueeze(-1)).sum(2)
+        return ref, *torch.autograd.grad(ref, (v, log_z), seed.to(ref.dtype))
 
     # Stage 1 provides a normalized value vector and a log-sum-exp per live split.
     # Excluding empty splits from this reference also checks that both gradients
     # are zero in the unused storage. A split covers at least 32 tokens.
     v = values.double().requires_grad_()
     log_z = lse.double().requires_grad_()
-    ref = (v[:, :, :active] * log_z[:, :, :active].softmax(-1).unsqueeze(-1)).sum(2)
-    dv, dlog_z = torch.autograd.grad((ref * seed).sum(), (v, log_z))
+    ref, dv, dlog_z = replay(v, log_z)
+    label = f'{tokens} tokens, {active} live splits'
+    if case is not None and case.variant == 'original':
+        x, z = values.requires_grad_(), lse.requires_grad_()
+        for got, want in zip(replay(x, z), (ref, dv, dlog_z)):
+            torch.testing.assert_close(got.double(), want.double(), atol=2e-5, rtol=2e-5)
+        case.record(label, 'merge output + partial VJP', 'PyTorch replay', case.time(lambda: replay(x, z)))
+        return
+    compiled = generated()
     print(f"{tokens} tokens, {active} live splits")
     for name, got, want in (("output", output, ref), ("dMid_O", dvalues, dv), ("dMid_Lse", dlse, dlog_z)):
         err = (got.double() - want).abs().max().item()
         print(f"  {name} max absolute error {err:.3g}")
         torch.testing.assert_close(got.double(), want, atol=2e-5, rtol=2e-5)
     torch.testing.assert_close(output_seed, torch.zeros_like(seed))
+    if case is not None:
+        case.record(label, 'merge output + partial VJP', 'Triton AD', case.time(generated, prepare=reset))
     return compiled
 
 
@@ -117,6 +145,7 @@ def main():
     module = load_kernel(args.source)
     check_decode(module, 127, 1)
     check_decode(module, 511, 4)
+    from triton.experimental import TTIRTransform
     schedule = TTIRTransform(Path(__file__).with_name("unroll_splits.mlir").read_text())
     reverse = autodiff(
         module._fwd_kernel_stage2, mode="ReverseModeCombined",

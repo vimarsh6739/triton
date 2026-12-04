@@ -70,7 +70,7 @@ def saved_kernel(yq, yk, rq, rk, dq, dk, gq, gk, T: tl.constexpr, D: tl.constexp
 
 
 @lru_cache(None)
-def saved_pullback(rows, width, dtype, bt, warps, opt, finite, fold=False):
+def saved_pullback(rows, width, dtype, bt, warps, opt, finite, fold=False, pipeline=None):
     """Generate and inline the tile VJP, leaving address selection in Triton."""
     bd = triton.next_power_of_2(width)
     target = triton.runtime.driver.active.get_current_target()
@@ -98,8 +98,9 @@ def saved_pullback(rows, width, dtype, bt, warps, opt, finite, fold=False):
         scheduled = 'module attributes {transform.with_named_sequence} {\n' + local + schedule + '\n}'
         local = _find_tt_func(run(scheduled, '--transform-interpreter'), name)
     wrap = f'infn={name} outfn=pullback mode=ReverseModeCombined argTys=enzyme_const,enzyme_active retTys=enzyme_active'
-    derivative = _find_tt_func(run(local, '--enzyme-wrap=' + wrap, '--canonicalize',
-                                   '--remove-unnecessary-enzyme-ops', '--cse'), 'pullback')
+    flags = ['--enzyme-wrap=' + wrap, '--canonicalize', '--remove-unnecessary-enzyme-ops', '--cse']
+    derived = run(local, *flags) if pipeline is None else pipeline.external(opt, local, flags, 'pullback')
+    derivative = _find_tt_func(derived, 'pullback')
     tile = f'tensor<{bt}x{bd}xf32>'
     body = f"""tt.func private @{name}(%y: {tile}, %seed: {tile}) -> {tile} {{
       %zero = arith.constant dense<0.0> : {tile}

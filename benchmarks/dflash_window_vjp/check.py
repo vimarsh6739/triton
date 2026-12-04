@@ -43,7 +43,7 @@ def load_kernel(path, expected_digest):
     return module
 
 
-def compile_kernel(module, reverse, ir_dir):
+def compile_kernel(module, reverse, ir_dir, stages=None):
     kernel = module._fwd_kernel_unified
     dm, pe, dv, m, n, warps = module._get_block_sizes_for_extend_attention(128, 128)
     config = dict(SLIDING_WINDOW_SIZE=4095, logit_cap=0., xai_temperature_len=-1, Lq=128, Lv=128,
@@ -67,7 +67,7 @@ def compile_kernel(module, reverse, ir_dir):
         activities = tuple("enzyme_dup" if name in {"Q", "O"} else "enzyme_const" for name in kernel.arg_names)
         runtime = tuple(name for name, ty in signature.items() if ty != "constexpr")
         spec = _DiffSpec("ReverseModeCombined", tuple(kernel.arg_names), activities, runtime, _enzyme_version(),
-                         tensor_shape=None, keep_temps=True)
+                         tensor_shape=None, keep_temps=True, **({"stages": stages} if stages is not None else {}))
         pipeline = _autodiff_pipeline(spec)
     with pipeline:
         compiled = triton.compile(source, target=target, options=options)
@@ -84,11 +84,17 @@ def main():
     parser.add_argument("--sha256", default=SOURCE_SHA256, help="expected source digest (defaults to the pinned fork)")
     parser.add_argument("--ir-dir", type=Path, help="save forward.ttir and the generated reverse MLIR")
     parser.add_argument("--reverse-worker", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--placement", choices=("none", "pre", "post", "both"), help=argparse.SUPPRESS)
     args = parser.parse_args()
+    stages = None
+    if args.placement is not None:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from test_utils import Pipeline
+        stages = Pipeline(args.placement).stages
     module = load_kernel(args.source.resolve(), args.sha256)
     if args.ir_dir:
         args.ir_dir.mkdir(parents=True, exist_ok=True)
-    compile_kernel(module, args.reverse_worker, args.ir_dir)
+    compile_kernel(module, args.reverse_worker, args.ir_dir, stages=stages)
     if args.reverse_worker:
         return 0
 

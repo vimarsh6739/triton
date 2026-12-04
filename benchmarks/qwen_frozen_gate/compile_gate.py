@@ -38,7 +38,7 @@ def kernel_from_upstream(path):
     return getattr(mod, name)
 
 
-def frozen_vjp(kernel):
+def frozen_vjp(kernel, pipeline=None):
     target = GPUTarget('cuda', 120, 32)
     backend = make_backend(target)
     bf16 = MockTensor(torch.bfloat16)
@@ -53,7 +53,9 @@ def frozen_vjp(kernel):
     src = ASTSource(kernel, signature, constants, attrs)
     acts = tuple('enzyme_dup' if name in {'x', 'g', 'y'} else 'enzyme_const' for name in kernel.arg_names)
     runtime = tuple(name for name, ty in signature.items() if ty != 'constexpr')
-    spec = _DiffSpec('ReverseModeCombined', tuple(kernel.arg_names), acts, runtime, _enzyme_version(), None, False)
+    options_for_ad = {} if pipeline is None else {'stages': pipeline.stages}
+    spec = _DiffSpec('ReverseModeCombined', tuple(kernel.arg_names), acts, runtime, _enzyme_version(), None, False,
+                     **options_for_ad)
     with _autodiff_pipeline(spec):
         return triton.compile(src, target=target, options=options).asm['ttir']
 
