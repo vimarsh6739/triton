@@ -18,7 +18,7 @@ The reverse check covers the merge. Connecting the complete attention backward t
 
 ## Reproduce
 
-Use the reverse frontend with its pre/post AD schedule hooks, PyTorch, and an Enzyme-JAX build that registers the Triton passes. From this directory, fetch the pinned kernel and run the two checks. The stand-alone loader supplies SGLang's `is_hip()` platform query when SGLang is absent.
+Use the reverse frontend with its pre/post AD schedule hooks, PyTorch, and an Enzyme-JAX build that registers the Triton passes. From this directory, fetch the pinned kernel and run the two checks. The stand-alone loader supplies SGLang's `is_hip()` platform query when SGLang is absent. [Transform-hook frontend](https://github.com/vimarsh6739/triton/tree/03bead828c7dbf4c6b478449eb27fcab6c8bc352)
 
 ```sh
 curl -fLo /tmp/eagle3-decode.py https://raw.githubusercontent.com/avinkumarUT/test-time-speculation/bee77c8b469b75762ee829aa07bb846ec9afc682/python/sglang/srt/layers/attention/triton_ops/decode_attention.py
