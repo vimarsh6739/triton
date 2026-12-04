@@ -12,9 +12,10 @@ python liger_swiglu.py --mlp
 python liger_swiglu.py --production-only
 ```
 
-To reproduce the writeback ablation, use Enzyme-JAX's `enzymexlamlir-opt` with the [discard-output pass](https://github.com/vimarsh6739/Enzyme-JAX/pull/6) on PATH, with JAX MLIR bindings installed. The default allocates fresh gradient buffers. The `donate` control consumes its input storage. The supplemental checks exercise ownership, repeated backward, peak memory and FP32 sigmoid tails. The [Lean proof](LigerAddresses.lean) covers address uniqueness.
+For the writeback ablation, install the JAX MLIR bindings and set `ENZYME_OPT` to an Enzyme-JAX optimizer with the [discard-output pass](https://github.com/vimarsh6739/Enzyme-JAX/pull/6). The stable sigmoid check also requires the synchronized seed-read rule in that executable. The default allocates fresh gradient buffers. The `donate` control consumes its input storage. The supplemental checks exercise ownership, repeated backward, peak memory and FP32 sigmoid tails. The [Lean proof](LigerAddresses.lean) covers address uniqueness.
 
 ```sh
+export ENZYME_OPT=/path/to/enzymexlamlir-discard-sync-opt
 python liger_swiglu.py --production-only --modes discard read_seed overwrite donate > /tmp/liger-summary.csv
 python checks.py /tmp/liger-checks
 python plot.py /tmp/liger-summary.csv /tmp/liger-checks/backward-memory.csv /tmp/liger.png
