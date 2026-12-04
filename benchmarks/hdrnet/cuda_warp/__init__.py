@@ -37,6 +37,9 @@ class _Bilateral(torch.autograd.Function):
 
     @staticmethod
     def backward(ctx, seed):
+        if not ctx.needs_input_grad[2]:
+            backward = getattr(kernels(), f"backward_fixed_image{ctx.lanes}")
+            return (*backward(*ctx.saved_tensors, seed, ctx.threads), None, None, None)
         backward = getattr(kernels(), f"backward{ctx.lanes}")
         return (*backward(*ctx.saved_tensors, seed, ctx.threads), None, None)
 

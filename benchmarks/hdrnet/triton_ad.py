@@ -3,7 +3,7 @@
 import torch
 import triton
 import triton.language as tl
-from triton.experimental import Duplicated, autodiff
+from triton.experimental import Const, Duplicated, autodiff
 
 
 @triton.jit
@@ -73,10 +73,12 @@ class _Bilateral(torch.autograd.Function):
     @staticmethod
     def backward(ctx, dy):
         grid, guide, image = ctx.saved_tensors
-        dg, dh, di = (torch.zeros_like(t) for t in (grid, guide, image))
+        dg, dh = torch.zeros_like(grid), torch.zeros_like(guide)
+        di = torch.zeros_like(image) if ctx.needs_input_grad[2] else None
         scratch = torch.empty_like(image)
         autodiff(_slice)[ctx.launch](Duplicated(grid, dg), Duplicated(guide, dh),
-                                    Duplicated(image, di), Duplicated(scratch, dy.contiguous().clone()),
+                                    Const(image) if di is None else Duplicated(image, di),
+                                    Duplicated(scratch, dy.contiguous().clone()),
                                     **ctx.options)
         return dg, dh, di
 

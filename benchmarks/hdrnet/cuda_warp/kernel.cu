@@ -8,7 +8,7 @@
 using at::Tensor;
 
 // Consecutive groups of four lanes cover a contiguous row of the 3x4 affine map.
-template <int lanes, bool reverse>
+template <int lanes, bool reverse, bool image_grad>
 __global__ void slice_kernel(const float* grid, const float* guide, const float* image,
                              const float* seed, float* output, float* dgrid, float* dguide,
                              float* dimage, int pixels, int h, int w, int gh, int gw, int depth) {
@@ -45,7 +45,7 @@ __global__ void slice_kernel(const float* grid, const float* guide, const float*
         if constexpr (reverse) {
           const float dy = seed[3 * p + out];
           atomicAdd(dgrid + k, weight * dy * color);
-          input_grad += weight * dy * coeff;
+          if constexpr (image_grad) input_grad += weight * dy * coeff;
           corner_grad += dy * coeff * color;
         } else {
           rgb[trip] += weight * coeff * color;
@@ -57,10 +57,12 @@ __global__ void slice_kernel(const float* grid, const float* guide, const float*
     }
   }
   if constexpr (reverse) {
-    #pragma unroll
-    for (int span = 4; span < lanes; span *= 2)
-      input_grad += __shfl_xor_sync(mask, input_grad, span, lanes);
-    if (lane < 3) dimage[3 * p + in] = input_grad;
+    if constexpr (image_grad) {
+      #pragma unroll
+      for (int span = 4; span < lanes; span *= 2)
+        input_grad += __shfl_xor_sync(mask, input_grad, span, lanes);
+      if (lane < 3) dimage[3 * p + in] = input_grad;
+    }
     #pragma unroll
     for (int span = 1; span < lanes; span *= 2)
       guide_grad += __shfl_xor_sync(mask, guide_grad, span, lanes);
@@ -77,12 +79,12 @@ __global__ void slice_kernel(const float* grid, const float* guide, const float*
   }
 }
 
-template <int lanes, bool reverse>
+template <int lanes, bool reverse, bool image_grad = true>
 static void launch(const Tensor& grid, const Tensor& guide, const Tensor& image, int threads,
                    const float* seed, float* out, float* dg, float* ds, float* di) {
   c10::cuda::CUDAGuard guard(grid.device());
   const int pixels = guide.numel(), tile = threads / lanes;
-  slice_kernel<lanes, reverse><<<(pixels + tile - 1) / tile, threads, 0, c10::cuda::getCurrentCUDAStream()>>>(
+  slice_kernel<lanes, reverse, image_grad><<<(pixels + tile - 1) / tile, threads, 0, c10::cuda::getCurrentCUDAStream()>>>(
       grid.data_ptr<float>(), guide.data_ptr<float>(), image.data_ptr<float>(), seed, out, dg, ds, di,
       pixels, guide.size(1), guide.size(2), grid.size(1), grid.size(2), grid.size(3));
   C10_CUDA_KERNEL_LAUNCH_CHECK();
@@ -105,15 +107,29 @@ static std::tuple<Tensor,Tensor,Tensor> backward(const Tensor& grid, const Tenso
   return {dg, ds, di};
 }
 
+template <int lanes>
+static std::tuple<Tensor,Tensor> backward_fixed_image(const Tensor& grid, const Tensor& guide,
+                                                       const Tensor& image, const Tensor& seed, int64_t threads) {
+  auto dg = at::zeros_like(grid), ds = at::empty_like(guide);
+  auto dy = seed.contiguous();
+  launch<lanes, true, false>(grid, guide, image, threads, dy.data_ptr<float>(), nullptr,
+                             dg.data_ptr<float>(), ds.data_ptr<float>(), nullptr);
+  return {dg, ds};
+}
+
 TORCH_LIBRARY(bilateral_warp, m) {
   m.def("forward4(Tensor grid, Tensor guide, Tensor image, int threads) -> Tensor");
   m.def("forward16(Tensor grid, Tensor guide, Tensor image, int threads) -> Tensor");
   m.def("backward4(Tensor grid, Tensor guide, Tensor image, Tensor seed, int threads) -> (Tensor, Tensor, Tensor)");
   m.def("backward16(Tensor grid, Tensor guide, Tensor image, Tensor seed, int threads) -> (Tensor, Tensor, Tensor)");
+  m.def("backward_fixed_image4(Tensor grid, Tensor guide, Tensor image, Tensor seed, int threads) -> (Tensor, Tensor)");
+  m.def("backward_fixed_image16(Tensor grid, Tensor guide, Tensor image, Tensor seed, int threads) -> (Tensor, Tensor)");
 }
 TORCH_LIBRARY_IMPL(bilateral_warp, CUDA, m) {
   m.impl("forward4", &forward<4>);
   m.impl("forward16", &forward<16>);
   m.impl("backward4", &backward<4>);
   m.impl("backward16", &backward<16>);
+  m.impl("backward_fixed_image4", &backward_fixed_image<4>);
+  m.impl("backward_fixed_image16", &backward_fixed_image<16>);
 }
