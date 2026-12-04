@@ -1,0 +1,13 @@
+{
+  "torch": "2.12.0a0+git0d62256",
+  "cuda": "12.9",
+  "gpu": "NVIDIA GeForce RTX 5090",
+  "triton": "3.9.0",
+  "enzyme": "0.0.10:72451477afb2a5f4cda29409d3e17fa9eb667d62c401fb640f23e9d3cbc2e852",
+  "short_edge": 832,
+  "epochs": 64,
+  "rounds": 3,
+  "lr": 0.0001,
+  "initial_head": "checkpoint",
+  "repeat_reference": true
+}

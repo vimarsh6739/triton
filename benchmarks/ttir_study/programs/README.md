@@ -1,0 +1,59 @@
+# Does TTIR AD make the program faster?
+
+Training HDRNet to brighten real photographs took 831 ms for a complete LoL epoch at batch four with a generated backward, 876 ms with tuned handwritten CUDA and 1,074 ms with compiled PyTorch. The generated implementation finished first in seven of seven rounds at both batch four and batch eight. We measured four applications on an RTX 5090 to see where a faster kernel changes the time it takes to finish the job. [LoL source-size and epoch-time figure](https://github.com/vimarsh6739/triton/blob/b8d4c90f50b12608bfba8ecce89642621590f298/benchmark/bilateral/training/results/lol-batches/comparison.png) · [LoL full-epoch experiment](https://github.com/vimarsh6739/triton/pull/39)
+
+## Complete workloads
+
+Times are medians of warmed wall-clock runs. The image jobs include every model update and held-out scoring, the speech jobs start from audio files, and the recommender fits eight epochs before returning test RMSE. In HDRNet the PyTorch control compiles the coefficient predictor, bilateral slice and loss. All three methods run the learned guide in eager PyTorch because compiling that guide gave an incorrect parameter gradient in this build. The linked drafts include paired raw times, exact inputs and run commands.
+
+| Workload | Current implementation | Triton AD | Additional control | Quality check |
+| --- | ---: | ---: | ---: | --- |
+| HDRNet, complete LoL epoch, batch 4 | 1.074 s compiled PyTorch | **0.831 s** | 0.876 s tuned CUDA | 122 updates. All 15 test photos scored, 17.98–18.04 dB across seeds. |
+| HDRNet, complete LoL epoch, batch 8 | 1.119 s compiled PyTorch | **0.879 s** | 0.936 s tuned CUDA | 61 updates. All 15 test photos scored, 17.33–17.42 dB across seeds. |
+| HDRNet, Expert C retouching at 1.04 MP | 322.19 ms compiled PyTorch | 225.20 ms | 230.51 ms tuned CUDA | Same eight train and three evaluation pairs at both sizes, 32 full Adam updates. |
+| HDRNet, Expert C retouching at 4.15 MP | 1.417 s compiled PyTorch | 1.064 s | 1.076 s tuned CUDA | Largest per-photo score difference from changing implementation was 0.000015 dB. |
+| HDRNet, complete LoL epoch, batch 1 | 1.202 s compiled PyTorch | 1.117 s | 0.941 s tuned CUDA | 485 updates, 15 test photos, within 0.0019 dB per run. [Experiment](https://github.com/vimarsh6739/triton/pull/34) |
+| Transformers Whisper tiny.en, nine files to word timestamps | 2.760 s released Transformers | 2.641 s | 2.646 s compiled CPU loop, 2.638 s compact handwritten GPU | Identical transcript and all 219 word intervals. [Transformers caller](https://github.com/Vaibhavs10/insanely-fast-whisper/blob/0fed9a41fe8a929698ee35aa2030793e649f21bc/src/insanely_fast_whisper/cli.py#L130-L165) |
+| Native Whisper tiny.en, same files | 1.237 s released Whisper | 1.233 s | 1.236 s compact handwritten GPU | Identical results. Paired difference crosses zero. [Experiment](https://github.com/vimarsh6739/triton/pull/32) |
+| MovieLens 100K, eight training epochs and scoring | 11.729 ms compiled PyTorch | 11.762 ms | 11.775 ms handwritten Triton | 320 AdamW updates. Held-out RMSE within 6 × 10⁻⁹ of the other implementations. [Experiment](https://github.com/vimarsh6739/triton/pull/31) |
+
+HDRNet predicts a grid of local color transformations and a scalar guide for every pixel. The generated reverse of one Triton function sends gradients to both predictors. Compilation and disk decoding are outside the image-fit timer. The implementation counts cover the bilateral operator and its bindings. PyTorch takes 20 source lines, Triton with generated reverse takes 75, and tuned handwritten CUDA takes 165. All three share the rest of the model. Google's software Low Light Boost uses the HDRNet architecture in Android camera streams. These measurements use the public checkpoint for training on a desktop GPU. [Authors’ model](https://groups.csail.mit.edu/graphics/hdrnet/) · [Android deployment](https://developer.android.com/blog/posts/brighten-your-real-time-camera-feeds-with-low-light-boost) · [Implementation, compile configuration and gradient checks](https://github.com/vimarsh6739/triton/pull/33)
+
+The public CUDA release has an apply kernel on line 224 and separate grid, guide and image gradient kernels on lines 294, 381 and 456. The primal and guide backward both compute the pixel's position in the learned grid. The authors’ JAX implementation also explicitly registers two VJPs for the slicing operation. PyTorch registration tells autograd which function to call. TTIR AD supplies the body of that function from the fused Triton forward. Our tuned CUDA control shares code across its forward and backward specializations. [Original CUDA kernels](https://github.com/google/hdrnet/blob/e2f1833e0afe9781eaed942d4c9bb6db496f4bc0/hdrnet/ops/bilateral_slice.cu.cc#L224-L521) · [Authors’ custom VJP registration](https://github.com/google/hdrnet/blob/e9a5bf59a232ee7562d02a6cf4dc5cef6191b6c6/jax/bilateral_slice.py#L383-L395) · [Generated backward call](https://github.com/vimarsh6739/triton/blob/df0d0ec3387351b8cf2cb7e9e19a1e3145cb8627/benchmark/bilateral/triton_ad.py#L73-L83)
+
+The gsplat project ships a Gaussian splatting training recipe that enables bilateral color correction on three scenes. Its trainer learns a grid per view, and the rendered RGB receives gradients through both the affine transform and the luminance used to select it. This is a separate adoption candidate with a different gradient contract. The measurements here use HDRNet’s learned guide and fixed RGB input. [Released training recipe](https://github.com/nerfstudio-project/gsplat/blob/937e29912570c372bed6747a5c9bf85fed877bae/examples/benchmarks/bilarf/mcmc_bilarf.sh#L1-L20) · [gsplat grid optimizer](https://github.com/nerfstudio-project/gsplat/blob/937e29912570c372bed6747a5c9bf85fed877bae/examples/simple_trainer.py#L440-L453) · [Rendered RGB and guide](https://github.com/nerfstudio-project/gsplat/blob/937e29912570c372bed6747a5c9bf85fed877bae/examples/lib_bilagrid.py#L235-L240)
+
+At 1.04 MP the generated version beat compiled PyTorch and tuned CUDA in all seven FiveK rounds. At 4.15 MP it beat PyTorch in all seven and CUDA in five. The three evaluation pairs were withheld from adaptation, although the checkpoint could have seen their source photos under different supervision. After 32 updates all three implementations score about 18.3–18.5 dB on these pairs, below the 22.7–22.8 dB of the untreated rendering. On LoL the low-light input scores 7.77 dB, the released model starts at 7.83 dB, and the trained model scores 17.80–18.38 dB. [FiveK source-size and runtime figure](https://github.com/vimarsh6739/triton/blob/7a7f2b87f71c2f32212824adf884edcf838404e0/benchmark/bilateral/training/fivek/results/fit.png) · [FiveK fit and raw timings](https://github.com/vimarsh6739/triton/pull/37) · [LoL experiment](https://github.com/vimarsh6739/triton/pull/34) · [Pretraining procedure, section 4.1.1](https://groups.csail.mit.edu/graphics/hdrnet/data/hdrnet.pdf#page=8)
+
+In Transformers, TTIR AD supplies the winning predecessor of a minimum inside a manually scheduled alignment kernel. Keeping the GPU schedule and writing that choice by hand gives the same full-program performance. Compiling the CPU loop also captures nearly all the gain over released Python. Both native and Transformers Whisper use their own tie-breaking conventions. Each implementation was checked against its own reference. The two software stacks have different text-generation and audio pipelines, so compare methods within each row. [Transformers benchmark and raw samples](https://github.com/vimarsh6739/triton/pull/36)
+
+Extending the 1.04 MP FiveK fit to a fixed 512 updates gave 18.42–18.45 dB. All per-photo score differences stayed below 0.00874 dB. Five of nine comparisons failed the original 1% parameter-change criterion, including two repeats of the compiled baseline. The long-run timings are diagnostic. [Long-run trajectories and repeated baseline](https://github.com/vimarsh6739/triton/pull/38)
+
+Qwen3.5-0.8B adds a fourth application and a negative control on the quality test. We timed a complete LoRA optimizer step on GSM8K and No Robots using the released weights. Freezing the scale parameter reduced short-batch gate time from 9.368 to 5.028 µs. It took 4.788 µs to run the same specialization in handwritten FLA. The 194 ms short and 330 ms long training steps changed by less than 0.1%. Repeating stock FLA itself exceeded our 2.5% optimizer-update agreement threshold. Those whole-model results are diagnostic and excluded from the figure. [Qwen experiment, tolerances and stock repeats](https://github.com/vimarsh6739/triton/pull/35)
+
+## Controls that separate the compiler from the schedule
+
+| Experiment | What changes | Measured effect on RTX 5090 |
+| --- | --- | --- |
+| Shared projection in a recurrence | Apply the same loop-invariant code motion after AD or on both sides | At width 2,048 and 128 steps, 17.66 → 6.65 µs. The reverse loop carries one scalar and scales the feature vector once. At the eight native steps of a digit classifier both forms took 16.256 µs. |
+| Liger SwiGLU, BF16 at 3,072 × 12,288 | Discard the primal store, preserve the seed, then replace accumulation into fresh gradients with writes | Forward plus backward falls from 811.01 to 716.80 to 557.06 to 389.12 µs. Handwritten Liger also takes 389.12 µs. Donating the input buffers saves another 144 MiB of backward allocations. |
+| Whisper traceback | Generate the predecessor choice or handwrite it, with the same compact storage and traversal | Nine-clip path reconstruction takes 1.171 ms generated and 1.172 ms handwritten, against 4.152 ms for the released CUDA path. The compact representation and traversal account for this improvement. |
+| HDRNet guide gradients | Compare the released CUDA slope at learned depth-bin centers with FP64, then express the support predicate in the Triton primal | Three real guide pixels should each have zero derivative. The original CUDA peak magnitude was 19.15. Differentiating the corrected primal returns zero on all three. [Per-pixel checks and neighboring floats](https://github.com/vimarsh6739/triton/blob/df0d0ec3387351b8cf2cb7e9e19a1e3145cb8627/benchmark/bilateral/results/knots/README.md) |
+
+The recurrence is a controlled TTIR pass-order experiment. The unchanged Liger forward and matched handwritten Whisper control test two different questions about generating production kernels. [Recurrence IR, timings and digit control](https://github.com/vimarsh6739/Enzyme-JAX/pull/3) · [Liger numerical checks and memory contract](https://github.com/vimarsh6739/triton/pull/17) · [Whisper implementation and raw samples](https://github.com/vimarsh6739/triton/pull/32)
+
+## Reading the paired runs
+
+![Paired ratios and 95% bootstrap intervals for the complete benchmark jobs](programs.png)
+
+Each point is the median of the paired control-time/AD-time ratios. Each interval resamples whole paired rounds 20,000 times. A speech round sums the same nine recordings and a MovieLens round uses one seed and one repeated fit. The table reports the median wall time of each method, so dividing two table cells may differ slightly from the figure. The intervals summarize run-to-run timing variation on this equipment. They do not estimate variation across GPUs or new datasets.
+
+Run from this directory to regenerate the figure from the checked-in pairs. To reconstruct those pairs from the original raw Git objects, first fetch the original measurement commits from the fork. `collect.py` records the exact source commits and can run offline with those commits present.
+
+```sh
+python plot.py samples.csv programs.png
+git fetch https://github.com/vimarsh6739/triton.git \
+  7a7f2b87f71c2f32212824adf884edcf838404e0 b8d4c90f50b12608bfba8ecce89642621590f298 \
+  b2cb1acc6e51861f9059d8ec14e3a43227172ce3 8e77c25e7b463df95b63adac465e852f5076d306
+python collect.py
+```

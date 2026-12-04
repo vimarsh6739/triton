@@ -1,0 +1,227 @@
+workload,reference,trial,reference_ms,ad_ms
+HDRNet LoL epoch (B=4),compiled PyTorch,0,1070.913245,827.455288
+HDRNet LoL epoch (B=4),compiled PyTorch,1,1080.536794,823.197324
+HDRNet LoL epoch (B=4),compiled PyTorch,2,1073.453185,830.877274
+HDRNet LoL epoch (B=4),compiled PyTorch,3,1066.115833,835.616283
+HDRNet LoL epoch (B=4),compiled PyTorch,4,1086.572674,823.379077
+HDRNet LoL epoch (B=4),compiled PyTorch,5,1073.500294,842.148104
+HDRNet LoL epoch (B=4),compiled PyTorch,6,1078.695063,831.886387
+HDRNet LoL epoch (B=4),tuned CUDA,0,865.538148,827.455288
+HDRNet LoL epoch (B=4),tuned CUDA,1,872.728626,823.197324
+HDRNet LoL epoch (B=4),tuned CUDA,2,877.000279,830.877274
+HDRNet LoL epoch (B=4),tuned CUDA,3,880.414875,835.616283
+HDRNet LoL epoch (B=4),tuned CUDA,4,870.836471,823.379077
+HDRNet LoL epoch (B=4),tuned CUDA,5,879.154126,842.148104
+HDRNet LoL epoch (B=4),tuned CUDA,6,876.350351,831.886387
+HDRNet LoL epoch (B=8),compiled PyTorch,0,1118.982985,877.498104
+HDRNet LoL epoch (B=8),compiled PyTorch,1,1115.095973,877.933953
+HDRNet LoL epoch (B=8),compiled PyTorch,2,1148.810993,882.676375
+HDRNet LoL epoch (B=8),compiled PyTorch,3,1132.813869,885.815526
+HDRNet LoL epoch (B=8),compiled PyTorch,4,1127.437353,884.92017
+HDRNet LoL epoch (B=8),compiled PyTorch,5,1110.709643,878.645666
+HDRNet LoL epoch (B=8),compiled PyTorch,6,1116.270884,876.104489
+HDRNet LoL epoch (B=8),tuned CUDA,0,958.971644,877.498104
+HDRNet LoL epoch (B=8),tuned CUDA,1,976.342556,877.933953
+HDRNet LoL epoch (B=8),tuned CUDA,2,928.70611,882.676375
+HDRNet LoL epoch (B=8),tuned CUDA,3,921.625698,885.815526
+HDRNet LoL epoch (B=8),tuned CUDA,4,935.676625,884.92017
+HDRNet LoL epoch (B=8),tuned CUDA,5,947.21318,878.645666
+HDRNet LoL epoch (B=8),tuned CUDA,6,924.323916,876.104489
+HDRNet LoL epoch (B=1),compiled PyTorch,0,1197.465888,1119.36955
+HDRNet LoL epoch (B=1),compiled PyTorch,1,1210.752783,1194.889565
+HDRNet LoL epoch (B=1),compiled PyTorch,2,1187.055677,1117.079258
+HDRNet LoL epoch (B=1),compiled PyTorch,3,1194.356904,1314.469894
+HDRNet LoL epoch (B=1),compiled PyTorch,4,1343.301152,1084.88406
+HDRNet LoL epoch (B=1),compiled PyTorch,5,1201.515689,1035.27294
+HDRNet LoL epoch (B=1),compiled PyTorch,6,1211.514979,1081.651233
+HDRNet LoL epoch (B=1),tuned CUDA,0,909.36421,1119.36955
+HDRNet LoL epoch (B=1),tuned CUDA,1,975.922342,1194.889565
+HDRNet LoL epoch (B=1),tuned CUDA,2,939.151976,1117.079258
+HDRNet LoL epoch (B=1),tuned CUDA,3,941.742571,1314.469894
+HDRNet LoL epoch (B=1),tuned CUDA,4,1084.857411,1084.88406
+HDRNet LoL epoch (B=1),tuned CUDA,5,916.654222,1035.27294
+HDRNet LoL epoch (B=1),tuned CUDA,6,941.190111,1081.651233
+HDRNet FiveK 1.04 MP fit,compiled PyTorch,0,317.528733,226.304479
+HDRNet FiveK 1.04 MP fit,compiled PyTorch,1,328.179018,223.975034
+HDRNet FiveK 1.04 MP fit,compiled PyTorch,2,322.193622,225.196803
+HDRNet FiveK 1.04 MP fit,compiled PyTorch,3,324.369694,228.011982
+HDRNet FiveK 1.04 MP fit,compiled PyTorch,4,314.612811,223.457251
+HDRNet FiveK 1.04 MP fit,compiled PyTorch,5,327.524668,225.747015
+HDRNet FiveK 1.04 MP fit,compiled PyTorch,6,320.589924,224.696416
+HDRNet FiveK 1.04 MP fit,tuned CUDA,0,230.173233,226.304479
+HDRNet FiveK 1.04 MP fit,tuned CUDA,1,230.514469,223.975034
+HDRNet FiveK 1.04 MP fit,tuned CUDA,2,229.895672,225.196803
+HDRNet FiveK 1.04 MP fit,tuned CUDA,3,233.40998,228.011982
+HDRNet FiveK 1.04 MP fit,tuned CUDA,4,229.376507,223.457251
+HDRNet FiveK 1.04 MP fit,tuned CUDA,5,234.656527,225.747015
+HDRNet FiveK 1.04 MP fit,tuned CUDA,6,230.582031,224.696416
+HDRNet FiveK 4.15 MP fit,compiled PyTorch,0,1420.093116,1054.458627
+HDRNet FiveK 4.15 MP fit,compiled PyTorch,1,1407.761154,1052.877602
+HDRNet FiveK 4.15 MP fit,compiled PyTorch,2,1407.177991,1067.275667
+HDRNet FiveK 4.15 MP fit,compiled PyTorch,3,1475.493147,1117.576808
+HDRNet FiveK 4.15 MP fit,compiled PyTorch,4,1427.642231,1062.978252
+HDRNet FiveK 4.15 MP fit,compiled PyTorch,5,1404.986698,1063.517647
+HDRNet FiveK 4.15 MP fit,compiled PyTorch,6,1416.820723,1063.631948
+HDRNet FiveK 4.15 MP fit,tuned CUDA,0,1063.176347,1054.458627
+HDRNet FiveK 4.15 MP fit,tuned CUDA,1,1061.8311,1052.877602
+HDRNet FiveK 4.15 MP fit,tuned CUDA,2,1064.10556,1067.275667
+HDRNet FiveK 4.15 MP fit,tuned CUDA,3,1083.305351,1117.576808
+HDRNet FiveK 4.15 MP fit,tuned CUDA,4,1104.653021,1062.978252
+HDRNet FiveK 4.15 MP fit,tuned CUDA,5,1076.27497,1063.517647
+HDRNet FiveK 4.15 MP fit,tuned CUDA,6,1092.563345,1063.631948
+Whisper transcription,native Whisper CUDA,0,1225.729681,1228.111642
+Whisper transcription,native Whisper CUDA,1,1247.845201,1254.723907
+Whisper transcription,native Whisper CUDA,2,1242.73221,1230.002654
+Whisper transcription,native Whisper CUDA,3,1245.50699,1233.907062
+Whisper transcription,native Whisper CUDA,4,1243.930926,1229.352515
+Whisper transcription,native Whisper CUDA,5,1233.767363,1237.854726
+Whisper transcription,native Whisper CUDA,6,1233.689878,1222.287451
+Whisper transcription,native Whisper CUDA,7,1243.757649,1232.957522
+Whisper transcription,native Whisper CUDA,8,1247.140955,1237.249536
+Whisper transcription,native Whisper CUDA,9,1240.500583,1247.476887
+Whisper transcription,native Whisper CUDA,10,1233.531883,1234.87822
+Whisper transcription,native Whisper CUDA,11,1235.493981,1228.688047
+Whisper transcription,native Whisper CUDA,12,1230.545309,1238.083462
+Whisper transcription,native Whisper CUDA,13,1224.165961,1238.806735
+Whisper transcription,native Whisper CUDA,14,1228.048092,1229.190101
+Whisper transcription,native Whisper CUDA,15,1240.733613,1228.004096
+Whisper transcription,native Whisper CUDA,16,1234.825236,1240.435915
+Whisper transcription,native Whisper CUDA,17,1238.15958,1232.893274
+Whisper transcription,compact handwritten,0,1222.217175,1228.111642
+Whisper transcription,compact handwritten,1,1264.028531,1254.723907
+Whisper transcription,compact handwritten,2,1228.971575,1230.002654
+Whisper transcription,compact handwritten,3,1234.831229,1233.907062
+Whisper transcription,compact handwritten,4,1239.928441,1229.352515
+Whisper transcription,compact handwritten,5,1235.620517,1237.854726
+Whisper transcription,compact handwritten,6,1245.748177,1222.287451
+Whisper transcription,compact handwritten,7,1239.469612,1232.957522
+Whisper transcription,compact handwritten,8,1256.996364,1237.249536
+Whisper transcription,compact handwritten,9,1253.620166,1247.476887
+Whisper transcription,compact handwritten,10,1227.145483,1234.87822
+Whisper transcription,compact handwritten,11,1237.171791,1228.688047
+Whisper transcription,compact handwritten,12,1250.174752,1238.083462
+Whisper transcription,compact handwritten,13,1223.618362,1238.806735
+Whisper transcription,compact handwritten,14,1220.196037,1229.190101
+Whisper transcription,compact handwritten,15,1223.935904,1228.004096
+Whisper transcription,compact handwritten,16,1228.165255,1240.435915
+Whisper transcription,compact handwritten,17,1239.788467,1232.893274
+Transformers Whisper transcription,stock Transformers,0,2747.391502,2646.286846
+Transformers Whisper transcription,stock Transformers,1,2756.777197,2659.749392
+Transformers Whisper transcription,stock Transformers,2,2808.531916,2613.731249
+Transformers Whisper transcription,stock Transformers,3,2736.268518,2679.863004
+Transformers Whisper transcription,stock Transformers,4,2747.127735,2591.81167
+Transformers Whisper transcription,stock Transformers,5,2763.790044,2636.546908
+Transformers Whisper transcription,stock Transformers,6,2771.172669,2671.226318
+Transformers Whisper transcription,stock Transformers,7,2749.818529,2635.701409
+Transformers Whisper transcription,stock Transformers,8,2710.482344,2616.481352
+Transformers Whisper transcription,stock Transformers,9,2786.042293,2630.898571
+Transformers Whisper transcription,stock Transformers,10,2746.464462,2634.266145
+Transformers Whisper transcription,stock Transformers,11,2768.998627,2645.372105
+Transformers Whisper transcription,stock Transformers,12,2722.291775,2597.25931
+Transformers Whisper transcription,stock Transformers,13,2767.247347,2658.85179
+Transformers Whisper transcription,stock Transformers,14,2810.126787,2668.529119
+Transformers Whisper transcription,stock Transformers,15,2819.770087,2672.923567
+Transformers Whisper transcription,Numba CPU,0,2623.326231,2646.286846
+Transformers Whisper transcription,Numba CPU,1,2609.545981,2659.749392
+Transformers Whisper transcription,Numba CPU,2,2640.798388,2613.731249
+Transformers Whisper transcription,Numba CPU,3,2645.513305,2679.863004
+Transformers Whisper transcription,Numba CPU,4,2594.961325,2591.81167
+Transformers Whisper transcription,Numba CPU,5,2658.434235,2636.546908
+Transformers Whisper transcription,Numba CPU,6,2682.879922,2671.226318
+Transformers Whisper transcription,Numba CPU,7,2610.344368,2635.701409
+Transformers Whisper transcription,Numba CPU,8,2630.940913,2616.481352
+Transformers Whisper transcription,Numba CPU,9,2690.537164,2630.898571
+Transformers Whisper transcription,Numba CPU,10,2664.15986,2634.266145
+Transformers Whisper transcription,Numba CPU,11,2651.650298,2645.372105
+Transformers Whisper transcription,Numba CPU,12,2599.910443,2597.25931
+Transformers Whisper transcription,Numba CPU,13,2645.874062,2658.85179
+Transformers Whisper transcription,Numba CPU,14,2694.043257,2668.529119
+Transformers Whisper transcription,Numba CPU,15,2660.74114,2672.923567
+Transformers Whisper transcription,compact handwritten,0,2636.183447,2646.286846
+Transformers Whisper transcription,compact handwritten,1,2657.401069,2659.749392
+Transformers Whisper transcription,compact handwritten,2,2627.266582,2613.731249
+Transformers Whisper transcription,compact handwritten,3,2647.926067,2679.863004
+Transformers Whisper transcription,compact handwritten,4,2627.239738,2591.81167
+Transformers Whisper transcription,compact handwritten,5,2610.179049,2636.546908
+Transformers Whisper transcription,compact handwritten,6,2615.70259,2671.226318
+Transformers Whisper transcription,compact handwritten,7,2674.46051,2635.701409
+Transformers Whisper transcription,compact handwritten,8,2636.877902,2616.481352
+Transformers Whisper transcription,compact handwritten,9,2651.388468,2630.898571
+Transformers Whisper transcription,compact handwritten,10,2606.880776,2634.266145
+Transformers Whisper transcription,compact handwritten,11,2677.270445,2645.372105
+Transformers Whisper transcription,compact handwritten,12,2605.022728,2597.25931
+Transformers Whisper transcription,compact handwritten,13,2639.608431,2658.85179
+Transformers Whisper transcription,compact handwritten,14,2681.608837,2668.529119
+Transformers Whisper transcription,compact handwritten,15,2670.411764,2672.923567
+MovieLens eight-epoch fit,compiled PyTorch,"(17, 0)",11.759948,11.792888
+MovieLens eight-epoch fit,compiled PyTorch,"(17, 1)",11.736413,11.777396
+MovieLens eight-epoch fit,compiled PyTorch,"(17, 2)",11.730103,11.756113
+MovieLens eight-epoch fit,compiled PyTorch,"(17, 3)",11.728261,11.761491
+MovieLens eight-epoch fit,compiled PyTorch,"(17, 4)",11.753439,11.766569
+MovieLens eight-epoch fit,compiled PyTorch,"(17, 5)",11.72734,11.776914
+MovieLens eight-epoch fit,compiled PyTorch,"(17, 6)",11.737805,11.769092
+MovieLens eight-epoch fit,compiled PyTorch,"(17, 7)",11.741611,11.757425
+MovieLens eight-epoch fit,compiled PyTorch,"(17, 8)",11.731806,11.776514
+MovieLens eight-epoch fit,compiled PyTorch,"(17, 9)",11.737184,11.786629
+MovieLens eight-epoch fit,compiled PyTorch,"(17, 10)",11.737314,11.761191
+MovieLens eight-epoch fit,compiled PyTorch,"(17, 11)",11.75445,11.77441
+MovieLens eight-epoch fit,compiled PyTorch,"(43, 0)",11.700079,11.745707
+MovieLens eight-epoch fit,compiled PyTorch,"(43, 1)",11.703634,11.751876
+MovieLens eight-epoch fit,compiled PyTorch,"(43, 2)",11.712157,11.751216
+MovieLens eight-epoch fit,compiled PyTorch,"(43, 3)",11.722472,11.756864
+MovieLens eight-epoch fit,compiled PyTorch,"(43, 4)",11.705837,11.745367
+MovieLens eight-epoch fit,compiled PyTorch,"(43, 5)",11.712156,11.756203
+MovieLens eight-epoch fit,compiled PyTorch,"(43, 6)",11.712867,11.771015
+MovieLens eight-epoch fit,compiled PyTorch,"(43, 7)",11.728401,11.752547
+MovieLens eight-epoch fit,compiled PyTorch,"(43, 8)",11.706187,11.761742
+MovieLens eight-epoch fit,compiled PyTorch,"(43, 9)",11.712827,11.739137
+MovieLens eight-epoch fit,compiled PyTorch,"(43, 10)",11.700248,11.741511
+MovieLens eight-epoch fit,compiled PyTorch,"(43, 11)",11.715882,11.75387
+MovieLens eight-epoch fit,compiled PyTorch,"(97, 0)",11.729082,11.776043
+MovieLens eight-epoch fit,compiled PyTorch,"(97, 1)",11.719818,11.750945
+MovieLens eight-epoch fit,compiled PyTorch,"(97, 2)",11.717384,11.7604
+MovieLens eight-epoch fit,compiled PyTorch,"(97, 3)",11.722052,11.775062
+MovieLens eight-epoch fit,compiled PyTorch,"(97, 4)",11.745347,11.762903
+MovieLens eight-epoch fit,compiled PyTorch,"(97, 5)",11.739929,11.768943
+MovieLens eight-epoch fit,compiled PyTorch,"(97, 6)",11.742693,11.767531
+MovieLens eight-epoch fit,compiled PyTorch,"(97, 7)",11.731405,11.784205
+MovieLens eight-epoch fit,compiled PyTorch,"(97, 8)",11.734089,11.765327
+MovieLens eight-epoch fit,compiled PyTorch,"(97, 9)",11.730414,11.768361
+MovieLens eight-epoch fit,compiled PyTorch,"(97, 10)",11.729262,11.761331
+MovieLens eight-epoch fit,compiled PyTorch,"(97, 11)",11.728902,11.750895
+MovieLens eight-epoch fit,handwritten Triton,"(17, 0)",11.788532,11.792888
+MovieLens eight-epoch fit,handwritten Triton,"(17, 1)",11.791056,11.777396
+MovieLens eight-epoch fit,handwritten Triton,"(17, 2)",11.777485,11.756113
+MovieLens eight-epoch fit,handwritten Triton,"(17, 3)",11.763724,11.761491
+MovieLens eight-epoch fit,handwritten Triton,"(17, 4)",11.780069,11.766569
+MovieLens eight-epoch fit,handwritten Triton,"(17, 5)",11.7739,11.776914
+MovieLens eight-epoch fit,handwritten Triton,"(17, 6)",11.768031,11.769092
+MovieLens eight-epoch fit,handwritten Triton,"(17, 7)",11.778577,11.757425
+MovieLens eight-epoch fit,handwritten Triton,"(17, 8)",11.768672,11.776514
+MovieLens eight-epoch fit,handwritten Triton,"(17, 9)",11.776905,11.786629
+MovieLens eight-epoch fit,handwritten Triton,"(17, 10)",11.783405,11.761191
+MovieLens eight-epoch fit,handwritten Triton,"(17, 11)",11.766088,11.77441
+MovieLens eight-epoch fit,handwritten Triton,"(43, 0)",11.782633,11.745707
+MovieLens eight-epoch fit,handwritten Triton,"(43, 1)",11.758446,11.751876
+MovieLens eight-epoch fit,handwritten Triton,"(43, 2)",11.762132,11.751216
+MovieLens eight-epoch fit,handwritten Triton,"(43, 3)",11.757374,11.756864
+MovieLens eight-epoch fit,handwritten Triton,"(43, 4)",11.755712,11.745367
+MovieLens eight-epoch fit,handwritten Triton,"(43, 5)",11.753208,11.756203
+MovieLens eight-epoch fit,handwritten Triton,"(43, 6)",11.75414,11.771015
+MovieLens eight-epoch fit,handwritten Triton,"(43, 7)",11.752878,11.752547
+MovieLens eight-epoch fit,handwritten Triton,"(43, 8)",11.764355,11.761742
+MovieLens eight-epoch fit,handwritten Triton,"(43, 9)",11.756293,11.739137
+MovieLens eight-epoch fit,handwritten Triton,"(43, 10)",11.740289,11.741511
+MovieLens eight-epoch fit,handwritten Triton,"(43, 11)",11.751425,11.75387
+MovieLens eight-epoch fit,handwritten Triton,"(97, 0)",11.771216,11.776043
+MovieLens eight-epoch fit,handwritten Triton,"(97, 1)",11.785878,11.750945
+MovieLens eight-epoch fit,handwritten Triton,"(97, 2)",11.785437,11.7604
+MovieLens eight-epoch fit,handwritten Triton,"(97, 3)",11.769543,11.775062
+MovieLens eight-epoch fit,handwritten Triton,"(97, 4)",11.798297,11.762903
+MovieLens eight-epoch fit,handwritten Triton,"(97, 5)",11.786699,11.768943
+MovieLens eight-epoch fit,handwritten Triton,"(97, 6)",11.799779,11.767531
+MovieLens eight-epoch fit,handwritten Triton,"(97, 7)",11.799699,11.784205
+MovieLens eight-epoch fit,handwritten Triton,"(97, 8)",11.782273,11.765327
+MovieLens eight-epoch fit,handwritten Triton,"(97, 9)",11.779529,11.768361
+MovieLens eight-epoch fit,handwritten Triton,"(97, 10)",11.796163,11.761331
+MovieLens eight-epoch fit,handwritten Triton,"(97, 11)",11.778556,11.750895
