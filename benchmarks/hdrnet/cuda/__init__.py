@@ -1,5 +1,6 @@
 """PyTorch binding for HDRNet's handwritten CUDA bilateral slice-and-apply kernels."""
 
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -9,7 +10,10 @@ from torch.utils.cpp_extension import load
 
 @lru_cache
 def kernels():
-    load(name="hdrnet_bilateral_bench", sources=[str(Path(__file__).with_name("launch.cu"))],
+    include = os.getenv("HDRNET_CUDA_INCLUDE")
+    if not include or not (Path(include) / "hdrnet_kernels.cuh").is_file():
+        raise ValueError("Set HDRNET_CUDA_INCLUDE to the output directory of cuda/prepare.py")
+    load(extra_include_paths=[include], name="hdrnet_bilateral_bench", sources=[str(Path(__file__).with_name("launch.cu"))],
          extra_cuda_cflags=["-O3", "-ftz=true"], is_python_module=False)
     return torch.ops.hdrnet_bench
 

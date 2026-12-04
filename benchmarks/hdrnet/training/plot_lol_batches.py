@@ -25,12 +25,14 @@ def operator_lines():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--results", type=Path, default=HERE / "results/lol-batches/epochs.csv")
-    parser.add_argument("--output", type=Path, default=HERE / "results/lol-batches/comparison.png")
+    parser.add_argument("--results", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     with args.results.open() as f:
         rows = list(csv.DictReader(f))
-    fig, axes = plt.subplots(1, 3, figsize=(10.2, 2.7), sharey=True, layout="constrained")
+    sizes = sorted({int(row["batch_size"]) for row in rows})
+    fig, axes = plt.subplots(1, 1 + len(sizes), figsize=(3.4 * (1 + len(sizes)), 2.7),
+                             sharey=True, layout="constrained")
     axes[0].set_yticks(range(len(LABELS)), LABELS)
     axes[0].invert_yaxis()
     axes[0].set_title("Bilateral operator")
@@ -42,7 +44,7 @@ def main():
     axes[0].set_xlim(0, max(counts) * 1.28)
 
     limit = max(float(row["total_s"]) for row in rows) * 1.23
-    for ax, size in zip(axes[1:], (4, 8)):
+    for ax, size in zip(axes[1:], sizes):
         ax.set_title(f"Full LoL epoch, batch {size}")
         ax.set_xlabel("Wall time (s)")
         ax.set_xlim(0, limit)

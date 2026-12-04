@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import hashlib
 import random
 import time
 import zipfile
@@ -9,13 +10,50 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from PIL import Image
 
 from training.fit import Job, check_step, difference, write_csv
-from training.lol_epoch import check_archive, evaluate, load_split, to_cuda
-
 
 METHODS = ("compiled", "cuda", "ttir")
-BATCH_SIZES = (4, 8)
+
+
+def check_archive(path):
+    with path.open("rb") as f:
+        if hashlib.file_digest(f, "sha256").hexdigest() != "419fddc48958cd0f5599939ee0248852a37ceb8bb738c9b9525e95b25a89de9a":
+            raise ValueError("Unexpected LoL archive")
+
+
+def load_split(archive, split, count):
+    prefix = f"lol_dataset/{split}/low/"
+    names = sorted(n for n in archive.namelist() if n.startswith(prefix) and n.endswith(".png"))
+    if len(names) != count:
+        raise ValueError(f"Expected {count} pairs in {split}, found {len(names)}")
+    def read(name):
+        with archive.open(name) as f, Image.open(f) as im:
+            return im.convert("RGB")
+    def host_tensor(image):
+        return torch.from_numpy(np.array(image)).unsqueeze(0).pin_memory()
+
+    pairs = []
+    for name in names:
+        image = read(name)
+        target = read(name.replace("/low/", "/high/"))
+        if image.size != target.size:
+            raise ValueError(f"Unmatched image sizes for {name}")
+        low = image.resize((256, 256), Image.Resampling.NEAREST)
+        pairs.append(tuple(host_tensor(t) for t in (low, image, target)))
+    return pairs
+
+
+def to_cuda(pair):
+    return tuple(t.cuda(non_blocking=True).float().div_(255) for t in pair)
+
+
+@torch.no_grad()
+def evaluate(job, test):
+    losses = [job.objective(*to_cuda(pair))[1] for pair in test]
+    losses = torch.stack(losses).double()
+    return losses.mean().item(), (-10 * losses.log10()).mean().item()
 
 
 def collate(train, storage, seed):
@@ -37,11 +75,11 @@ def source_psnr(test):
     return (-10 * torch.stack(losses).log10()).mean().item()
 
 
-def first_step_checks(jobs, checkpoint, storage):
+def first_step_checks(jobs, checkpoint, storage, batch_sizes):
     eager = Job("eager", checkpoint, 1e-4)
     checks = []
     count = len(storage[0])
-    for size in BATCH_SIZES:
+    for size in batch_sizes:
         remainder = count % size
         starts = (0, count - remainder) if remainder else (0,)
         for start in starts:
@@ -73,7 +111,10 @@ def run():
     parser.add_argument("archive", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--rounds", type=int, default=7)
+    parser.add_argument("--batch-sizes", nargs="+", type=int, default=[4, 8])
     args = parser.parse_args()
+    if min(args.batch_sizes) < 1 or max(args.batch_sizes) > 485:
+        parser.error("batch sizes must be between 1 and 485")
     if args.rounds < 1:
         parser.error("--rounds must be positive")
     args.output.mkdir(parents=True, exist_ok=True)
@@ -88,7 +129,7 @@ def run():
     collate(train, storage, 17)
     with np.load(args.checkpoint) as checkpoint:
         jobs = {name: Job(name, checkpoint, 1e-4) for name in METHODS}
-        checks = first_step_checks(jobs, checkpoint, storage)
+        checks = first_step_checks(jobs, checkpoint, storage, args.batch_sizes)
     write_csv(args.output / "first-step.csv", ("batch_size", "actual_size", "method", "field", "relative_l2", "max_abs"),
               checks)
     initial = {}
@@ -108,7 +149,7 @@ def run():
         for trial in range(args.rounds):
             seed = (17, 43, 97)[trial % 3]
             packing = collate(train, storage, seed)
-            sizes = BATCH_SIZES if trial % 2 == 0 else reversed(BATCH_SIZES)
+            sizes = args.batch_sizes if trial % 2 == 0 else reversed(args.batch_sizes)
             for size in sizes:
                 names = list(METHODS)
                 method_order.shuffle(names)
