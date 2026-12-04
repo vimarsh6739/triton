@@ -1,8 +1,25 @@
 # Triton AD benchmarks
 
-Start with [reverse-mode SAXPY](saxpy/). Both examples print the TTIR they execute. To review an upstream integration, open [the GroupNorm patch](groupnorm/liger.patch). It adds two AD providers to Liger's own benchmark driver.
+## Artifact evaluation
 
-Each folder lists its upstream revision, inputs and run commands where applicable. Use the Triton AD frontend with a compatible Triton-enabled Enzyme-JAX build. Some comparisons use additional compiler passes named in their READMEs.
+Start in `benchmarks/` with a CUDA GPU, CUDA PyTorch, the Triton AD frontend and its Triton-enabled Enzyme-JAX extension. The [frontend source](https://github.com/vimarsh6739/triton/tree/03bead828c7dbf4c6b478449eb27fcab6c8bc352) and [extension build instructions](https://github.com/vimarsh6739/Enzyme-JAX/tree/16fbcf7708393502d86a72c851e047c11554b303#building-from-source) are pinned for reference.
+
+```sh
+run=$(mktemp -d)
+git rev-parse HEAD > "$run/revision.txt"
+python -m torch.utils.collect_env > "$run/environment.txt"
+python saxpy/saxpy.py > "$run/saxpy.ttir" &&
+  python saxpy/saxpy.py --steps 3 > "$run/saxpy-time.ttir" &&
+  echo "Both gradient checks passed. Outputs in $run"
+```
+
+Both [SAXPY runs](saxpy/) check the primal, the gradient with respect to `y`, and consumption of the output seed. The expected gradient is the seed for straight SAXPY and 15 times the seed after three loop iterations. These checks need no dataset or checkpoint.
+
+For a standard AD evaluation, run [GradBench LogSumExp](gradbench_lse/). Its validator checks the primal and gradient against C++ over ten sizes and saves a JSON-lines transcript. For a full model, run the [RoPE-ViT training step](mixed_rope/) and compare the logits and all 176 parameter gradients on the released checkpoint. Keep the transcript or model CSVs alongside the revision and environment for each evaluation.
+
+## Workloads
+
+Each folder lists its inputs, run commands, upstream revision and any additional compiler passes it uses.
 
 | Workload | What to run |
 | --- | --- |
