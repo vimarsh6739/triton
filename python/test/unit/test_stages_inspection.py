@@ -97,6 +97,16 @@ def test_autodiff_rejects_mode_aliases(mode):
         autodiff(kernel, mode=mode)
 
 
+@pytest.mark.parametrize("pipeline", ["", "canonicalize", "enzyme-wrap{...},enzyme-wrap{...}"])
+def test_autodiff_requires_one_wrap_in_custom_pipeline(pipeline):
+    @triton.jit
+    def kernel(x):
+        pass
+
+    with pytest.raises(ValueError, match="exactly one enzyme-wrap"):
+        autodiff(kernel, pass_pipeline=pipeline)
+
+
 @pytest.mark.parametrize("mode", ["ForwardMode", "ReverseModeCombined"])
 def test_autodiff_mode_and_arguments(mode):
 
@@ -128,6 +138,7 @@ def test_reverse_autodiff_module_and_launcher_signature():
     assert options == ("infn=kernel outfn=revdiffekernel argTys=enzyme_dup,enzyme_const,enzyme_dup "
                        "mode=ReverseModeCombined")
     assert _pipeline_cache_key(spec) != _pipeline_cache_key(replace(spec, mode="ForwardMode"))
+    assert _pipeline_cache_key(spec) == _pipeline_cache_key(replace(spec, pass_pipeline=spec.pipeline))
     compiled = SimpleNamespace(src=SimpleNamespace(
         signature={"x": "*fp32", "scale": "fp32", "out": "*fp32", "BLOCK": "constexpr"}))
     for _ in range(2):
@@ -263,16 +274,24 @@ def test_reverse_autodiff_hoists_shared_projection(fresh_triton_cache):
     decay, steps = 0.875, 13
     factor = (1 - decay**steps) / (1 - decay)
     out = torch.empty(1, device=device)
-    dw = torch.zeros_like(w)
-    seed = torch.full_like(out, -0.5)
-    compiled = autodiff(cell)[(1,)](Duplicated(w, dw), Const(x), Duplicated(out, seed), Const(decay),
-                                    Const(steps), BLOCK=128)
-    torch.testing.assert_close(out, (torch.dot(w, x) * factor).reshape(1))
-    torch.testing.assert_close(dw, -0.5 * factor * x)
-    torch.testing.assert_close(seed, torch.zeros_like(seed))
-    # After hoisting, the recurrence carries scalar state in both directions.
-    loops = [line for line in compiled.asm["ttir"].splitlines() if "scf.for " in line]
-    assert loops and all("tensor<128xf32>" not in line for line in loops)
+    # Use the same JIT function and launch signature for both pipelines.
+    no_licm = "enzyme-wrap{...},canonicalize,remove-unnecessary-enzyme-ops,canonicalize,cse"
+    kernels = []
+    for pipeline in (None, no_licm, None):
+        dw = torch.zeros_like(w)
+        seed = torch.full_like(out, -0.5)
+        diff = autodiff(cell, pass_pipeline=pipeline)
+        compiled = diff[(1,)](Duplicated(w, dw), Const(x), Duplicated(out, seed), Const(decay), Const(steps), BLOCK=128)
+        torch.testing.assert_close(out, (torch.dot(w, x) * factor).reshape(1))
+        torch.testing.assert_close(dw, -0.5 * factor * x)
+        torch.testing.assert_close(seed, torch.zeros_like(seed))
+        loops = [line for line in compiled.asm["ttir"].splitlines() if "scf.for " in line]
+        assert loops
+        carries_vector = any("tensor<128xf32>" in line for line in loops)
+        assert carries_vector == (pipeline == no_licm)
+        kernels.append(compiled)
+    assert kernels[0] is kernels[2]
+    assert kernels[0].hash != kernels[1].hash
 
 
 @pytest.mark.skipif(not is_cuda(), reason="CUDA is required")
@@ -377,7 +396,8 @@ def test_inspection(monkeypatch, fresh_knobs, tmp_path: pathlib.Path):
 
 @pytest.mark.skipif(not is_cuda(), reason="only currently tested on CUDA")
 @pytest.mark.skipif(not _has_enzyme(), reason="Enzyme-JAX is required for Triton fwddiff")
-def test_fwddiff_vector_add(fresh_triton_cache):
+@pytest.mark.parametrize("pipeline", [None, "enzyme-wrap{...},canonicalize{max-iterations=2},cse"])
+def test_fwddiff_vector_add(pipeline, fresh_triton_cache):
     device = triton.runtime.driver.active.get_active_torch_device()
 
     @triton.jit
@@ -399,7 +419,8 @@ def test_fwddiff_vector_add(fresh_triton_cache):
     doutput = torch.empty_like(output)
     grid = lambda meta: (triton.cdiv(n_elements, meta["BLOCK_SIZE"]), )
 
-    compiled = fwddiff(add_kernel).warmup(
+    diff = fwddiff(add_kernel, pass_pipeline=pipeline)
+    compiled = diff.warmup(
         Duplicated(x, dx),
         Duplicated(y, dy),
         Duplicated(output, doutput),
@@ -411,7 +432,7 @@ def test_fwddiff_vector_add(fresh_triton_cache):
     assert "fwddiffeadd_kernel" in compiled.asm["ttir"]
     assert compiled.asm["ttir"].count("tt.store") == 2
 
-    fwddiff(add_kernel)[grid](
+    diff[grid](
         Duplicated(x, dx),
         Duplicated(y, dy),
         Duplicated(output, doutput),

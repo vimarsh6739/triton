@@ -12,11 +12,16 @@ def main():
     probabilities = x.double().softmax(-1)
     ref = probabilities * (u.double() - (probabilities * u.double()).sum(-1, keepdim=True))
     for mode in ("ForwardMode", "ReverseModeCombined"):
-        y = torch.full_like(x, float("nan"))
         for schedule, expected in [(None, 5), ("detach-triton-softmax-shift", 3)]:
+            y = torch.full_like(x, float("nan"))
             dx = u.clone() if mode == "ForwardMode" else torch.zeros_like(x)
-            dy = torch.empty_like(x) if mode == "ForwardMode" else u.clone()
-            diff = autodiff(softmax, mode=mode, pre_ad=schedule, post_ad="remove-unnecessary-enzyme-ops,canonicalize,cse")
+            dy = torch.full_like(x, float("nan")) if mode == "ForwardMode" else u.clone()
+            pipeline = "enzyme-wrap{...},canonicalize,remove-unnecessary-enzyme-ops,canonicalize,cse"
+            if schedule:
+                # Forward mode embeds the primal TTIR inside the call wrapper.
+                pre = f"enzymexla_tt_ext.module(builtin.module({schedule}))" if mode == "ForwardMode" else schedule
+                pipeline = f"{pre},{pipeline}"
+            diff = autodiff(softmax, mode=mode, pass_pipeline=pipeline)
             compiled = diff[(64,)](Duplicated(x, dx), Duplicated(y, dy), COLS=127, TILE=128, num_warps=4)
             reductions = compiled.asm["ttir"].count('"tt.reduce"')
             assert reductions == expected, (mode, schedule, reductions)

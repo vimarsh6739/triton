@@ -80,7 +80,7 @@ Set each output gradient buffer to the required seed before each launch.
 The derivative kernel reads these seeds and clears them at stored addresses.
 Masked stores leave the other seed values unchanged.
 
-Before generating a reverse kernel, Triton runs loop-invariant code motion
+By default, Triton runs loop-invariant code motion
 on the primal TTIR. For example, a dot product of two fixed vectors can move
 outside a time loop before Enzyme builds its gradient. Common subexpression
 elimination runs after the derivative cleanup.
@@ -115,6 +115,42 @@ Reverse mode differentiates the TTIR entry function directly.
 It does not need ``tensor_shape``. The argument remains available for forward mode.
 The Enzyme-JAX build must include the Triton reverse rules and the
 ``remove-unnecessary-enzyme-ops`` pass. Unsupported operations cause a compilation error.
+
+Choosing the AD pass pipeline
+-----------------------------
+
+``pass_pipeline`` replaces the complete Enzyme-JAX pass sequence for one
+``autodiff`` or ``fwddiff`` kernel. Write the literal ``enzyme-wrap{...}``
+where differentiation should happen. Triton fills in its options from the
+specialized kernel signature and the activities supplied at launch. All other
+text goes to the MLIR pass manager, including ordinary pass options in braces.
+
+For example, suppose ``cell`` repeatedly updates a scalar with
+``state = decay * state + tl.sum(weights * features, 0)``. To see what
+hoisting that sum before AD does to the weight gradient, compile it both ways:
+
+.. code-block:: python
+
+   default = autodiff(cell)
+   no_licm = autodiff(
+       cell,
+       pass_pipeline="enzyme-wrap{...},canonicalize,remove-unnecessary-enzyme-ops,canonicalize,cse",
+   )
+
+Both use the same ``kernel[grid](...)`` launch. Compare their ``.asm["ttir"]``
+after launch. With LICM, the reverse loop carries a scalar. Without it, the
+loop also carries a gradient for each feature. Each distinct pass string gets
+its own compilation cache entry. If a pass reads an external file, include its
+content hash in the filename so editing the file also changes the cache key.
+
+In forward mode the default is ``enzyme-wrap{...},canonicalize``. To run a pass
+specifically on the primal TTIR before forward AD, nest it inside
+``enzymexla_tt_ext.module(builtin.module(...))`` to reach the Triton module
+in the forward call wrapper. See ``benchmarks/ttir_study/scheduled_softmax.py``
+for a runnable JVP and VJP example.
+
+Triton extracts the differentiated entry after running the pipeline. Custom
+passes must leave it self-contained and preserve its launch signature.
 
 Installation
 ------------
