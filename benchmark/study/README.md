@@ -1,6 +1,6 @@
 # Experiments in differentiating Triton IR
 
-**Current review** · [the ordinary-store pullback](https://github.com/vimarsh6739/Enzyme-JAX/pull/4/files). The [review log](session.org) records the decision and affected branches.
+**Current review** · Follow `autodiff(_slice)` in HDRNet. The photograph is fixed and the network learns both the color grid and its per-pixel guide. The full training job measures what this single generated backward contributes. [Eleven-line backward wrapper](https://github.com/vimarsh6739/triton/blob/df0d0ec3387351b8cf2cb7e9e19a1e3145cb8627/benchmark/bilateral/triton_ad.py#L73-L83) · [Full-program results and controls](programs/README.md) · [Research log](session.org)
 
 The recurrent projection has one feature vector shared by every timestep. Moving the projection before reverse AD changes what the backward loop carries. The unhoisted derivative accumulates a feature vector on every iteration. The hoisted derivative accumulates a scalar, then scales the features once. The work on feature lanes drops from O(TD) to O(T+D). With 2,048 features and 128 steps, the median fell from 17.66 to 6.65 µs. With 8,192 features and four steps, the medians were 73.84 and 74.88 µs. [Transform schedule and reproduction](https://github.com/vimarsh6739/Enzyme-JAX/pull/3) · [Timing figure](results/recurrent-projection.png)
 

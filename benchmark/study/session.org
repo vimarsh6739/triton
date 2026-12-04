@@ -1,8 +1,11 @@
 #+TITLE: Triton AD research log
 * Current review
-Review the ordinary-store pullback in [[https://github.com/vimarsh6739/Enzyme-JAX/pull/4/files][Enzyme-JAX #4]], commit 01e78a9cc on vim/ttir-ad-seed-read. A store's pullback reads the output cotangent and then clears it. When the layout replicates a seed across warps, one warp can clear another warp's unread value. The draft inserts a CTA barrier for a live ordinary store. The design question is whether to enforce that ordering here or after layout selection. The original eight-warp softmax failed 88/100 launches. The draft passed 100/100.
+Review [[https://github.com/vimarsh6739/triton/blob/df0d0ec3387351b8cf2cb7e9e19a1e3145cb8627/benchmark/bilateral/triton_ad.py#L73-L83][_Bilateral.backward in Triton #33]]. The photo is fixed while the model learns both the grid and the guide. Does the call to autodiff request precisely those derivatives? The 32-step Expert C experiment exercises this call in the full model. The FiveK and LoL benchmark branches depend on this wrapper. A refactor here should trigger both training checks.
 
 Vimarsh owns the handwritten devlog in ~/org/triton/triton.txt. This file records Codex's work. On resuming, read the devlog and inspect the source branches for edits. After a refactor, carry dependent commits onto the reviewed change, rebuild downstream users and run their checks before presenting the next item. Record the old and new tips and any behavior change here. A review can end in a redesign.
+
+* Earlier compiler review
+The ordinary-store pullback is in [[https://github.com/vimarsh6739/Enzyme-JAX/pull/4/files][Enzyme-JAX #4]], commit 01e78a9cc on vim/ttir-ad-seed-read. A store's pullback reads the output cotangent and then clears it. When the layout replicates a seed across warps, one warp can clear another warp's unread value. The draft inserts a CTA barrier for a live ordinary store. The design question is whether to enforce that ordering here or after layout selection. The original eight-warp softmax failed 88/100 launches. The draft passed 100/100.
 
 For this store rule, the synchronized softmax, seed centering, four-warp sparse CP, bounded attention and digit recurrence consume the Enzyme-JAX build. Rebuild the compiler and rerun those cases if the rule moves. The latest downstream runs also use that compiler for pointer controls in SwiGLU, GroupNorm and FLA. The Git stacks are Triton #14 on #9, Triton #17 on #15 and Enzyme #2 on #1. The SwiGLU memory study uses the independent native output-store pass in Enzyme-JAX #6. Check the actual branch ancestry at each handoff.
 
@@ -40,7 +43,20 @@ For this store rule, the synchronized softmax, seed centering, four-warp sparse 
 | AC | Count and time the same handwritten and generated derivatives | B, K, AA | done |
 | AD | Compare a trained bilateral operator in PyTorch, CUDA and TTIR AD | AC, X | done |
 | AE | Check the guide derivative at measured interpolation bin centers | AD | done |
+| AF | Fit and score all eight epochs on the MovieLens split | K, AC | done |
+| AG | Replay native Whisper from a sound file through word timestamps | B, X | done |
+| AH | Restore the full HDRNet model and check all learned updates | AD, AE | done |
+| AI | Train on 485 LoL pairs and evaluate all 15 test pairs | AH | done |
+| AJ | Measure frozen gates inside Qwen LoRA updates | W, X, Y | done |
+| AK | Check compact DTW inside the Transformers ASR pipeline | AG | done |
+| AL | Compare expert retouching fits on matched camera images at two resolutions | AH | done |
+| AM | Compare program results with pass-order and memory ablations | AF, AG, AI, AJ, AK, AL, AN, AO | done |
+| AN | Check convergence and backend drift over 512 retouching updates | AL | done |
+| AO | Measure full LoL training with larger minibatches | AI | done |
 * Running log
+- On all 485 LoL training pairs, batch four gave 1.074 s compiled PyTorch, 0.831 s TTIR AD and 0.876 s tuned CUDA. Batch eight gave 1.119/0.879/0.936 s. Both sizes finished ahead of both alternatives in all seven paired rounds. The worst score spread was 0.00000257 dB. The 512-update FiveK sensitivity check had a different outcome: two identical compiled PyTorch runs exceeded the 1% parameter-change guard in two seeds. All per-photo scores agreed within 0.00874 dB.
+- 2026-12-04. Timed the released HDRNet model using a generated bilateral gradient on two real editing tasks. Seven FiveK rounds at 1.04 MP gave 322.19 ms compiled PyTorch, 225.20 ms Triton AD and 230.51 ms tuned CUDA. The custom operators take 75 lines for Triton and 165 for CUDA. The 32-step fit scores below the unprocessed camera rendering. On the complete LoL split the trained model raises test PSNR from 7.83 to 17.80–18.38 dB. [[https://github.com/vimarsh6739/triton/pull/37][FiveK]] · [[https://github.com/vimarsh6739/triton/pull/34][LoL]]
+- Native Whisper's faster path reconstruction made little difference to full transcription. Switching the Transformers CPU loop to the generated compact GPU kernel reduced full word-timestamp latency by 4.3%. Numba and handwritten GPU achieved similar times. Qwen adapter training and the MovieLens fit identified two more cases where a kernel result did not translate into a faster application. [[file:programs/README.md][Full-program comparisons and compiler ablations]]
 - 2026-11-26. Found the reverse frontend on myfork/enzyme, the compiler rules on vim/tritonrev, and earlier Neptune work on neptune-ttir*. Started isolated worktrees. Existing org notes are in ~/org/triton/triton.txt.
 - The compiler can interpret Transform directly on TTIR. A shared projection hoisted before reverse AD reduces feature-lane arithmetic. Raw timings at width 2048 and 128 steps give 17.66 to 6.65 microseconds.
 - The native softmax pass reduces five collectives to three in both modes. Applying it after AD leaves five. An unshifted Gaussian JVP passes the float64 oracle, but detaching the maximum increases error for a common offset of 65536.
