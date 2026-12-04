@@ -48,7 +48,7 @@ alternating ±65,536 offsets, exactly constant seeds and nonzero input adjoints.
 
 ## Reproduce
 
-From `benchmark/study`, use a Triton-enabled `enzymexlamlir-opt` that includes
+From `benchmarks/ttir_study`, use a Triton-enabled `enzymexlamlir-opt` that includes
 the softmax-shift pass and the synchronized ordinary seed read. The measured
 compiler combines Enzyme-JAX commits `e6d5f2e71` and `01e78a9cc`. The
 binary digest, CUDA toolkit version and source hashes are in `results/cache.json`.
