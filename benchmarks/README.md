@@ -31,4 +31,4 @@ Each folder lists its inputs, run commands, upstream revision and any additional
 | Recurrent layers and normalization | [FLA Gated DeltaNet JVP](gated_delta_jvp/), [tile selection](gated_delta_schedule/), [FLA Q/K normalization](fla_norm/), [Liger SwiGLU](liger_swiglu/) and [Liger GroupNorm](groupnorm/) |
 | AD comparisons | [GradBench LogSumExp](gradbench_lse/), [softmax scheduling and numerical error](ttir_study/) and [source size versus runtime](code_comparison/) |
 
-The workload READMEs link earlier measurements where available. [Benchmark sources, raw runs and figures before cleanup](https://github.com/vimarsh6739/triton/tree/b6493689730d174614c16a14a6be97ede816466d/benchmarks).
+Generate measurements locally and pass those files to the plotting scripts. The [FiveK input manifest](hdrnet/training/fivek/sources.csv) lists dataset splits and file checksums.

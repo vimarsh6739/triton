@@ -1,0 +1,11 @@
+# Local measurements, validator transcripts and output directories
+*.csv
+*.csv.gz
+*.tsv
+*.jsonl
+*.jsonl.gz
+results/
+hologram-result/
+
+# Identifiers and SHA-256 hashes of the FiveK input photographs
+!hdrnet/training/fivek/sources.csv

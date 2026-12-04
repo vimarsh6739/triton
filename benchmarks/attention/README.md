@@ -7,8 +7,9 @@ Run from the repository root with CUDA PyTorch and the Triton AD frontend and En
 ```sh
 python benchmarks/attention/06-fused-attention.py
 python benchmarks/attention/attention_vjp.py tutorial-query-blocks --batch 2 --heads 8 --n 128
-python benchmarks/attention/attention_vjp.py stream-pre-ad --n 113 --timings timing.csv
-python benchmarks/attention/plot_attention_vjp.py timing.csv latency.png
+run=$(mktemp -d)
+python benchmarks/attention/attention_vjp.py stream-pre-ad --n 113 --timings "$run/timing.csv"
+python benchmarks/attention/plot_attention_vjp.py "$run/timing.csv" "$run/latency.png"
 ```
 
 On the measured build the unspecialized descriptor VJP and the rolled pointer VJP with multiple key tiles expose unsupported reverse tape allocations. Use `--help` for those compiler ablations. [Archived measurements and original reproduction commands](https://github.com/vimarsh6739/triton/tree/d3bff09221c5e31b155bbc14c6b0cd827baaa7e0/benchmarks/attention/results/attention-sm120)
