@@ -1,5 +1,6 @@
 """Plot generated and hand-coded VJPs at the largest tested observation count."""
 
+import argparse
 import csv
 from collections import defaultdict
 from pathlib import Path
@@ -11,8 +12,11 @@ import numpy as np
 
 
 def main():
-    directory = Path(__file__).parent
-    with (directory / "timings.csv").open() as stream:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("timings", type=Path)
+    parser.add_argument("figure", type=Path)
+    args = parser.parse_args()
+    with args.timings.open() as stream:
         rows = list(csv.DictReader(stream))
     n = max(int(row["observations"]) for row in rows)
     groups = defaultdict(list)
@@ -38,7 +42,7 @@ def main():
     axes[0].set_ylabel("Combined primal and VJP (µs)")
     axes[0].legend(frameon=False)
     fig.suptitle(f"Sparse CP at {n:,} observations")
-    fig.savefig(directory / "sparse-cp.png", dpi=180)
+    fig.savefig(args.figure, dpi=180)
 
 
 if __name__ == "__main__":
