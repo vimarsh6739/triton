@@ -73,7 +73,7 @@ We captured the actual inputs to `add_word_timestamps` during normal transcripti
 
 ## Reproduce
 
-Use a CUDA environment with this Triton branch, PyTorch, ffmpeg and the Enzyme-JAX extension built with Triton support. These commands run from this benchmark directory. [Enzyme-JAX extension](https://github.com/vimarsh6739/Enzyme-JAX/pull/5)
+Use a CUDA environment with the reverse-enabled Triton frontend at `d3004dd29a`, PyTorch, ffmpeg and the Enzyme-JAX extension built with Triton support. These commands run from this benchmark directory. [Measured Triton frontend](https://github.com/vimarsh6739/triton/tree/d3004dd29a69a38c5bbff0d4b351617788e8ad8d) · [Enzyme-JAX extension](https://github.com/vimarsh6739/Enzyme-JAX/pull/5)
 
 ```sh
 git clone --depth 1 --branch v20250625 https://github.com/openai/whisper /tmp/whisper-reference
