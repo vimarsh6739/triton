@@ -51,6 +51,7 @@ def main():
     parser.add_argument("--short-edge", type=int, choices=(832, 1664), required=True)
     parser.add_argument("--epochs", type=int, default=4)
     parser.add_argument("--rounds", type=int, default=7)
+    parser.add_argument("--repeat-reference", action="store_true", help="repeat compiled PyTorch from identical weights")
     args = parser.parse_args()
     if min(args.epochs, args.rounds) < 1:
         parser.error("epochs and rounds must be positive")
@@ -60,6 +61,8 @@ def main():
     train, test = read_pairs(args.images, args.short_edge)
     with np.load(args.checkpoint) as checkpoint:
         jobs = {name: Job(name, checkpoint, 1e-4) for name in ("compiled", "cuda", "ttir")}
+        if args.repeat_reference:
+            jobs["compiled_repeat"] = Job("compiled", checkpoint, 1e-4)
         oracle = Job("eager", checkpoint, 1e-4)
     first = device_inputs(train[0][1])
     reference = oracle.observe(first)
@@ -78,7 +81,7 @@ def main():
 
     order_rng = random.Random(71)
     methods = list(jobs)
-    timings, scores, fit_checks = [], [], []
+    timings, scores, fit_checks, failed_checks = [], [], [], []
     for trial in range(args.rounds):
         seed = (17, 43, 97)[trial % 3]
         rng = random.Random(seed)
@@ -109,20 +112,24 @@ def main():
         for name in jobs:
             relative, absolute = difference(updates[name], updates["compiled"])
             db = np.abs(10 * np.log10(heldout[name] / heldout["compiled"])).max()
-            fit_checks.append((trial, seed, name, relative, absolute, db))
-            if db > 0.05 or relative > 0.01:
-                raise ValueError(f"{name} differs on held-out PSNR by {db} dB or on fitted weights by {relative}")
+            within_tolerance = db <= 0.05 and relative <= 0.01
+            fit_checks.append((trial, seed, name, relative, absolute, db, within_tolerance))
+            if not within_tolerance:
+                failed_checks.append((seed, name, relative, db))
 
     write_csv(args.output / "timings.csv", ("trial", "seed", "method", "updates", "test_images", "training_seconds",
               "training_and_eval_seconds", "first_epoch_mse", "last_epoch_mse"), timings)
     write_csv(args.output / "quality.csv", ("trial", "seed", "method", "image", "initial_mse", "final_mse",
               "initial_psnr_db", "final_psnr_db"), scores)
     write_csv(args.output / "fit_checks.csv", ("trial", "seed", "method", "update_relative_l2", "update_max_abs",
-              "max_test_psnr_difference_db"), fit_checks)
+              "max_test_psnr_difference_db", "within_tolerance"), fit_checks)
     metadata = {"torch": torch.__version__, "cuda": torch.version.cuda, "gpu": torch.cuda.get_device_name(),
                 "triton": triton.__version__, "enzyme": _enzyme_version(),
-                "short_edge": args.short_edge, "epochs": args.epochs, "rounds": args.rounds, "lr": 1e-4}
+                "short_edge": args.short_edge, "epochs": args.epochs, "rounds": args.rounds, "lr": 1e-4,
+                "initial_head": "checkpoint", "repeat_reference": args.repeat_reference}
     (args.output / "environment.json").write_text(json.dumps(metadata, indent=2) + "\n")
+    if failed_checks:
+        raise ValueError(f"Recorded checks outside 1% parameter-change or 0.05 dB per-image tolerance: {failed_checks}")
 
 
 if __name__ == "__main__":

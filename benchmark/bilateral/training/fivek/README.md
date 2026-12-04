@@ -13,6 +13,8 @@ Each bar is a median over seven complete runs. The marks show individual wall ti
 
 At 1.04 MP, mean held-out PSNR rises from 17.25 dB at the initial checkpoint to 18.29–18.54 dB across the three training orders. At 4.15 MP it rises from 17.22 to 18.26–18.48 dB. The unmodified camera render itself scores 22.79 and 22.68 dB, respectively. All three implementations track one another to within 0.000015 dB on every test image. These eight-example fits improve on the starting filter while the unmodified rendering achieves the highest PSNR. [Raw input quality](results/input_quality.csv) · [1.04 MP per-scene PSNR](results/832/quality.csv) · [4.15 MP per-scene PSNR](results/1664/quality.csv)
 
+The 512-update follow-up includes an independent repeat of the same compiled PyTorch program. [Longer fit and parameter sensitivity](results/convergence/README.md)
+
 ## Photographs
 
 `prepare.py` develops each DNG with LibRaw's AHD demosaicing, camera white balance, sRGB output and fixed gamma `(2.4, 12.92)`, with automatic brightness disabled. It reads the sensor's active area, default crop and orientation from the DNG metadata. It converts the original 16-bit Expert C TIFF to 8-bit sRGB using its embedded ROMM/ProPhoto profile and Little CMS's relative-colorimetric intent. The input is our specified camera rendering. The target is the published human retouch. [Original files and SHA-256](sources.csv)
