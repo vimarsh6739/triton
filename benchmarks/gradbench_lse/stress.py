@@ -4,10 +4,10 @@ import math
 
 import torch
 
-from tool import evaluate
+from tool import evaluate, reverse_tile
 
 
-def main():
+def main(reverse=reverse_tile):
     cases = {
         "singleton": [-1000.0],
         "tied partial tile": [1000.0] * 257,
@@ -22,7 +22,7 @@ def main():
         total = math.fsum(weights)
         expected = torch.tensor([v / total for v in weights], dtype=torch.float64)
         primal = evaluate(x, gradient=False).item()
-        gradient = evaluate(x, gradient=True).cpu()
+        gradient = evaluate(x, gradient=True, reverse=reverse).cpu()
         assert math.isclose(primal, shift + math.log(total), rel_tol=0, abs_tol=2e-12), name
         torch.testing.assert_close(gradient, expected, atol=0, rtol=2e-12, msg=name)
         print(name, len(values), flush=True)
