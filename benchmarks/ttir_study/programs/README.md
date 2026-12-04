@@ -48,10 +48,12 @@ The recurrence is a controlled TTIR pass-order experiment. The unchanged Liger f
 
 Each point is the median of the paired control-time/AD-time ratios. Each interval resamples whole paired rounds 20,000 times. A speech round sums the same nine recordings and a MovieLens round uses one seed and one repeated fit. The table reports the median wall time of each method, so dividing two table cells may differ slightly from the figure. The intervals summarize run-to-run timing variation on this equipment. They do not estimate variation across GPUs or new datasets.
 
-Run from this directory to regenerate the figure from the checked-in pairs. To reconstruct those pairs from the original raw Git objects, first fetch the experiment branches from the fork. `collect.py` records the exact source commits and can run offline with those commits present.
+Run from this directory to regenerate the figure from the checked-in pairs. To reconstruct those pairs from the original raw Git objects, first fetch the original measurement commits from the fork. `collect.py` records the exact source commits and can run offline with those commits present.
 
 ```sh
 python plot.py samples.csv programs.png
-git fetch https://github.com/vimarsh6739/triton.git vim/hdrnet-fivek-fit vim/hdrnet-lol-batches vim/whisper-hf-compact vim/movielens-full-fit
+git fetch https://github.com/vimarsh6739/triton.git \
+  7a7f2b87f71c2f32212824adf884edcf838404e0 b8d4c90f50b12608bfba8ecce89642621590f298 \
+  b2cb1acc6e51861f9059d8ec14e3a43227172ce3 8e77c25e7b463df95b63adac465e852f5076d306
 python collect.py
 ```
