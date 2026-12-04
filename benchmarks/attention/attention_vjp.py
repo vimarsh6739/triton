@@ -2,7 +2,6 @@
 
 import argparse
 import csv
-import importlib
 import math
 import statistics
 from pathlib import Path
@@ -106,7 +105,7 @@ def launch(case, tensors, out, gradients, seed, causal, keep_temps=False, stats=
                 return [kernel[(1, b * h, 1)](*args, **kwargs, QUERY_BLOCK=i) for i in range(n // 64)]
             schedule = {"pre_ad": unroll_schedule(n)} if case == "tutorial-pre-ad" else {}
             return ad.autodiff(attention, keep_temps=keep_temps, **schedule)[(n // 64, b * h, 1)](*args, **kwargs)
-        kernel = importlib.import_module("06-fused-attention")._attn_fwd
+        from attention_tutorial_static import tutorial as kernel
         args = (ad.Const(d**-0.5), ad.Duplicated(m, dm), ad.Const(b), ad.Const(h), *active,
                 ad.Duplicated(out, seed))
         return ad.autodiff(kernel, keep_temps=keep_temps)[(n // 64, b * h, 1)](
@@ -258,7 +257,7 @@ def run(args):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("case", choices=("tutorial", "tutorial-static", "tutorial-pre-ad", "tutorial-query-blocks",
+    p.add_argument("case", nargs="?", default="tutorial-query-blocks", choices=("tutorial", "tutorial-static", "tutorial-pre-ad", "tutorial-query-blocks",
                                    "tile", "stream-rolled", "stream-unrolled", "stream-pre-ad", "stream-post-ad"))
     p.add_argument("--n", type=int, default=128)
     p.add_argument("--dim", type=int, default=64)
