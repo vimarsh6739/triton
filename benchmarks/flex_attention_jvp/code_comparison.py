@@ -3,7 +3,6 @@
 import argparse
 import ast
 import csv
-import hashlib
 from pathlib import Path
 from statistics import median
 
@@ -21,16 +20,9 @@ def main():
     parser.add_argument("--plot", type=Path)
     args = parser.parse_args()
     adapter = Path(__file__).with_name("flex_jvp.py").read_text()
-    handwritten = (args.rcm / "rcm/utils/flash_attention_jvp_triton.py").read_text()
-    from rcm_control import SOURCE_SHA, specialize_query
+    from rcm_control import dense_kernel_source, specialize_query
 
-    if hashlib.sha256(handwritten.encode()).hexdigest() != SOURCE_SHA:
-        raise ValueError("Use the rCM revision pinned in README.md")
-    lines = handwritten.splitlines()
-    nodes = ast.parse(handwritten).body
-    configs = next(n for n in nodes if isinstance(n, ast.Assign) and n.targets[0].id == "configs")
-    fn = next(n for n in nodes if isinstance(n, ast.FunctionDef) and n.name == "_attn_fwd")
-    handwritten_lines = lines[configs.lineno - 1 : fn.end_lineno]
+    handwritten_lines = dense_kernel_source(args.rcm).splitlines()
     adapter_lines = count(adapter.splitlines()[ast.parse(adapter).body[0].end_lineno :])
     counts = [
         count(handwritten_lines),

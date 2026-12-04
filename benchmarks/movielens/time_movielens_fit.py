@@ -11,7 +11,8 @@ import triton
 from triton.experimental import autodiff
 
 from sparse_cp import hand_vjp, sampled_loss
-from sparse_cp_movielens import check_gradient, differentiate, load_ratings, rmse
+from ratings import load_ratings
+from sparse_cp_movielens import check_gradient, differentiate, rmse
 
 
 def mean_loss(users, movies, weeks, i, j, k, ratings):

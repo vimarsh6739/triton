@@ -102,8 +102,6 @@ def compare(args, model, blocks, tokenizer):
                           ["source", "target", "method", "logits_relative", "jvp_relative", "jvp_cosine"])
         differences = open_csv(files, args.output / "differences.csv",
                                ["source", "target", "step", "native_jvp_relative"])
-        scores = open_csv(files, args.output / "scores.csv",
-                          ["source", "target", "answer", "source_logit", "target_logit", "native_local_slope"])
         curve = open_csv(files, args.output / "interpolation.csv", ["source", "target", "answer", "fraction", "logit"])
         slopes = open_csv(files, args.output / "method_slopes.csv", ["source", "target", "method", "answer", "local_slope"])
         timings = open_csv(files, args.output / "timings.csv",
@@ -112,19 +110,15 @@ def compare(args, model, blocks, tokenizer):
             x, dx = inputs(tokenizer, decoder.embed_tokens, args.device, source, target)
             with use_delta_rule(blocks, "native"):
                 value_ref, tangent_ref = jvp(logits, x, dx)
-                replaced = logits(x + dx)
                 if tangent_ref.shape != (248320,) or tangent_ref.norm() == 0:
                     raise ValueError("Expected a nonzero slope for every-logit output vector")
                 answers = {}
                 for answer in (previous, replacement):
                     token, = tokenizer.encode(answer, add_special_tokens=False).ids
                     answers[answer] = token
-                    scores.writerow((source, target, answer, value_ref[token].item(), replaced[token].item(),
-                                     tangent_ref[token].item()))
-                curve_logits = {0.: value_ref, 1.: replaced}
-                for fraction in (.25, .5, .75):
-                    curve_logits[fraction] = logits(x + fraction * dx)
-                for fraction, interpolated in sorted(curve_logits.items()):
+                    slopes.writerow((source, target, "native", answer, tangent_ref[token].item()))
+                for fraction in (0., .25, .5, .75, 1.):
+                    interpolated = value_ref if fraction == 0 else logits(x + fraction * dx)
                     for answer, token in answers.items():
                         curve.writerow((source, target, answer, fraction, interpolated[token].item()))
                 fd_errors = []
@@ -138,8 +132,9 @@ def compare(args, model, blocks, tokenizer):
             for method in methods:
                 with use_delta_rule(blocks, method):
                     value, tangent = measured_jvp(x, dx)
-                    for answer, token in answers.items():
-                        slopes.writerow((source, target, method, answer, tangent[token].item()))
+                    if method != "native":  # The reference slopes were recorded above.
+                        for answer, token in answers.items():
+                            slopes.writerow((source, target, method, answer, tangent[token].item()))
                     errors = relative(value, value_ref), relative(tangent, tangent_ref)
                     cosine = torch.nn.functional.cosine_similarity(tangent.double(), tangent_ref.double(), dim=0)
                     print(source, target, method, errors, flush=True)

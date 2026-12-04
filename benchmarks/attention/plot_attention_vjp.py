@@ -27,7 +27,7 @@ def main():
         ax.plot(sizes, centers, marker="o", label=label)
         ax.fill_between(sizes, [min(x) for x in data], [max(x) for x in data], alpha=.18)
     ax.set(xlabel="Sequence length", ylabel="Forward + Q, K, V pullback (µs)", xticks=sizes,
-           title="Causal FP16 attention on RTX 5090, 2 batches × 8 heads × 64 features")
+           title="Attention forward and backward")
     ax.grid(axis="y", alpha=.25)
     ax.legend(frameon=False, loc="upper left")
     fig.savefig(args.output)

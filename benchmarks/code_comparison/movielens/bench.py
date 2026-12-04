@@ -9,29 +9,18 @@ from pathlib import Path
 import random
 import statistics
 import subprocess
-import zipfile
+import sys
 
-import numpy as np
 import torch
 
-ARCHIVE_SHA256 = "50d2a982c66986937beb9ffb3aa76efe955bf3d5c6b761f4e3a7cd717c6a3229"
-WEEK = 7 * 24 * 60 * 60
+# Use the same split, week bins and centering as the full training benchmark.
+sys.path.append(str(Path(__file__).resolve().parents[2] / "movielens"))
+from ratings import ARCHIVE_SHA256, load_ratings
 
 
 def sha256(path):
     with Path(path).open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
-
-
-def load_training(archive):
-    if sha256(archive) != ARCHIVE_SHA256:
-        raise ValueError("Expected the unmodified MovieLens 100K archive")
-    with zipfile.ZipFile(archive) as z, z.open("ml-100k/u1.base") as f:
-        data = torch.from_numpy(np.loadtxt(f, dtype=np.int64)).to("cuda")
-    week = data[:, 3] // WEEK
-    indices = [data[:, 0] - 1, data[:, 1] - 1, week - week.min()]
-    ratings = data[:, 2].double()
-    return [idx.int().contiguous() for idx in indices], (ratings - ratings.mean()).float()
 
 
 def oracle(factors, indices, ratings, seed, initial):
@@ -162,7 +151,7 @@ def main():
     args = p.parse_args()
     if min(args.calls, args.rounds) < 1:
         p.error("calls and rounds must both be positive")
-    data = load_training(args.archive)
+    data, _, _ = load_ratings(args.archive, center_dtype=torch.float64)
     import triton
     from triton.backends.nvidia.compiler import get_ptxas_version
     from triton.runtime.cache import triton_key
@@ -184,7 +173,7 @@ def main():
             timings, errors = measure(data, factors, ids, seed, args, methods)
             samples.extend(timings)
             checks.extend(errors)
-    args.out.mkdir(parents=True, exist_ok=False)
+    args.out.mkdir(parents=True, exist_ok=True)
     prefix = "kernel-" if args.scope == "kernel" else ""
     save_csv(args.out / f"{prefix}timings.csv", samples)
     save_csv(args.out / f"{prefix}checks.csv", checks)

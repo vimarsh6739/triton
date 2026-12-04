@@ -54,8 +54,6 @@ if __name__ == '__main__':
     fig, axes = plt.subplots(1, 2, figsize=(10, 3.9), gridspec_kw={'width_ratios': [1.3, 1]})
     draw(axes[0], ops, 'Gated RMSNorm forward + backward')
     draw(axes[1], steps, 'Qwen3.5-0.8B step (diagnostic)')
-    axes[1].set_xlim(.99, 1.01)
-    axes[1].set_xticks([.99, .995, 1, 1.005, 1.01])
     handles = [plt.Line2D([], [], color=c, marker='o', linestyle='none', label=l) for l, c in
                [('TTIR autodiff', '#147d74'), ('Handwritten tile', '#9a5831'), ('FLA with scale gradient skipped', '#6d5b9e')]]
     fig.legend(handles=handles, loc='lower center', ncol=3, frameon=False)

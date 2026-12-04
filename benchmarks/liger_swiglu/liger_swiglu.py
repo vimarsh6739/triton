@@ -15,49 +15,51 @@ from liger_kernel.ops import swiglu
 from triton.experimental import Const, Duplicated, autodiff
 
 
+def combined_backward(a, b, seed, scale):
+    rows, width = a.shape
+    if swiglu._should_tile(width):
+        kernel = swiglu._swiglu_forward_kernel_tiled
+        block, warps = swiglu._swiglu_tile_settings(width)
+        grid = (rows, triton.cdiv(width, block))
+    else:
+        kernel = swiglu._swiglu_forward_kernel
+        block, warps = swiglu.calculate_settings(width)
+        grid = (rows,)
+    da, db = torch.zeros_like(a), torch.zeros_like(b)
+    autodiff(kernel)[grid](
+        Duplicated(a, da), Duplicated(b, db),
+        Duplicated(torch.empty_like(a), seed.clone(memory_format=torch.contiguous_format)),
+        Const(a.stride(0)), Const(scale), width, BLOCK_SIZE=block, num_warps=warps,
+    )
+    return da, db
+
+
 class GeneratedSwiGLU(torch.autograd.Function):
-    """Dense local tensors, default down multiplier, scalar gate multiplier."""
+    """Reuse Liger's dense forward and dispatch the requested generated backward."""
 
     @staticmethod
-    def forward(ctx, a, b, scale):
-        ctx.shape = a.shape
-        a, b, out = swiglu.swiglu_forward(a, b, scale)
-        ctx.save_for_backward(a, b)
-        ctx.scale = scale
-        return out
+    def forward(ctx, a, b, scale, mode):
+        ctx.mode = mode
+        return swiglu.LigerSiLUMulFunction.forward(ctx, a, b, scale)
 
     @staticmethod
     def backward(ctx, seed):
         a, b = ctx.saved_tensors
-        rows, width = a.shape
-        if swiglu._should_tile(width):
-            kernel = swiglu._swiglu_forward_kernel_tiled
-            block, warps = swiglu._swiglu_tile_settings(width)
-            grid = (rows, triton.cdiv(width, block))
+        if ctx.mode == "generated":
+            da, db = combined_backward(a, b, seed, ctx.gate_multiplier)
         else:
-            kernel = swiglu._swiglu_forward_kernel
-            block, warps = swiglu.calculate_settings(width)
-            grid = (rows,)
-        da, db = torch.zeros_like(a), torch.zeros_like(b)
-        autodiff(kernel)[grid](
-            Duplicated(a, da), Duplicated(b, db),
-            Duplicated(torch.empty_like(a), seed.clone(memory_format=torch.contiguous_format)),
-            Const(a.stride(0)), Const(ctx.scale), width, BLOCK_SIZE=block, num_warps=warps,
-        )
-        return da.view(ctx.shape), db.view(ctx.shape), None
+            from liger_writeback import backward
+            da, db = backward(a, b, seed, ctx.gate_multiplier, ctx.mode)
+        return da.view_as(seed), db.view_as(seed), None, None
+
+
+def generated_swiglu(mode):
+    return lambda a, b, scale: GeneratedSwiGLU.apply(a, b, scale, mode)
 
 
 def evaluate(fn, a, b, seed, scale):
     out = fn(a, b, scale)
     return (out, *torch.autograd.grad(out, (a, b), seed))
-
-
-def generated_swiglu(mode):
-    if mode == "generated":
-        return GeneratedSwiGLU.apply
-    from liger_writeback import SpecializedSwiGLU
-
-    return lambda a, b, scale: SpecializedSwiGLU.apply(a, b, scale, mode)
 
 
 def check_mlp(mode="generated", include_mode=False, header=True):
@@ -100,7 +102,7 @@ def run(rows, cols, dtype, scale, repeats, modes=(), random_seed=173):
     a64 = a.double().requires_grad_()
     b64 = b.double().requires_grad_()
     reference = evaluate(lambda x, y, s: torch.nn.functional.silu(s * x) * y, a64, b64, seed.double(), scale)
-    impls = {"liger": swiglu.LigerSiLUMulFunction.apply, "generated": GeneratedSwiGLU.apply}
+    impls = {"liger": swiglu.LigerSiLUMulFunction.apply, "generated": generated_swiglu("generated")}
     impls.update({mode: generated_swiglu(mode) for mode in modes})
     errors, outputs, graphs, inputs = {}, {}, {}, {}
     atol, rtol = {torch.float32: (1e-4, 1e-4), torch.float16: (.05, .05), torch.bfloat16: (.1, .05)}[dtype]

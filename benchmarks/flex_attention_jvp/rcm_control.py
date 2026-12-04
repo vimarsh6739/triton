@@ -17,7 +17,7 @@ def specialize_query(text):
     return text.replace("A_i = tl.dot(p, tv, A_i)", "")
 
 
-def load_kernel(root: Path, query_only=False, value_only=False, score_mod=None):
+def dense_kernel_source(root: Path):
     file = root / "rcm/utils/flash_attention_jvp_triton.py"
     source = file.read_text()
     if hashlib.sha256(file.read_bytes()).hexdigest() != SOURCE_SHA:
@@ -26,11 +26,11 @@ def load_kernel(root: Path, query_only=False, value_only=False, score_mod=None):
     configs = next(n for n in nodes if isinstance(n, ast.Assign) and n.targets[0].id == "configs")
     fn = next(n for n in nodes if isinstance(n, ast.FunctionDef) and n.name == "_attn_fwd")
     lines = source.splitlines()
-    text = (
-        "import triton\nimport triton.language as tl\n"
-        + "\n".join(lines[configs.lineno - 1 : fn.end_lineno])
-        + "\n"
-    )
+    return "\n".join(lines[configs.lineno - 1 : fn.end_lineno])
+
+
+def load_kernel(root: Path, query_only=False, value_only=False, score_mod=None):
+    text = "import triton\nimport triton.language as tl\n" + dense_kernel_source(root) + "\n"
     if query_only:
         text = specialize_query(text)
     if value_only:

@@ -1,4 +1,4 @@
-"""Plot a one-token embedding interpolation and the complete-decoder JVP latency."""
+"""Plot one embedding edit and the measured whole-decoder JVPs."""
 
 import argparse
 import csv
@@ -19,33 +19,32 @@ def main():
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     series = load(args.results, "interpolation.csv")
-    scores = load(args.results, "scores.csv")
-    times = load(args.results, "timings.csv")
-    fig, (response, runtime) = plt.subplots(1, 2, figsize=(8.5, 3.4), layout="constrained")
+    if (args.results / "method_slopes.csv").exists():
+        slopes = {(r["source"], r["answer"]): float(r["local_slope"]) for r in load(args.results, "method_slopes.csv")
+                  if r["method"] == "native"}
+    else:  # The original published run stored the same reference under scores.csv.
+        slopes = {(r["source"], r["answer"]): float(r["native_local_slope"]) for r in load(args.results, "scores.csv")}
 
-    for answer, color in ((" Rome", "#215589"), (" Madrid", "#ba5730")):
-        rows = [r for r in series if r["source"] == "Italy" and r["answer"] == answer]
-        record = next(r for r in scores if r["source"] == "Italy" and r["answer"] == answer)
-        positions = [float(r["fraction"]) for r in rows]
-        values = [float(r["logit"]) for r in rows]
-        response.plot(positions, values, "o-", color=color, label=answer.strip())
-        response.plot([0, .25], [values[0], values[0] + .25 * float(record["native_local_slope"])],
-                      "--", color=color, label="Native JVP at Italy" if answer == " Madrid" else None)
-    response.set_xlabel("Fraction of Italy → Spain embedding edit")
-    response.set_ylabel("Next-token logit")
-    response.set_title("Full Qwen3.5-0.8B text decoder")
+    fig, (response, runtime) = plt.subplots(1, 2, figsize=(8.5, 3.4), layout="constrained")
+    source = next((r["source"] for r in series if r["source"] == "Italy"), series[0]["source"])
+    rows = [r for r in series if r["source"] == source]
+    for i, answer in enumerate(dict.fromkeys(r["answer"] for r in rows)):
+        values = [(float(r["fraction"]), float(r["logit"])) for r in rows if r["answer"] == answer]
+        positions, logits = zip(*values)
+        line, = response.plot(positions, logits, "o-", label=answer.strip())
+        response.plot([0, .25], [logits[0], logits[0] + .25 * slopes[source, answer]], "--",
+                      color=line.get_color(), label="Native JVP" if i == 0 else None)
+    response.set(xlabel=f"Fraction of {source} → {rows[0]['target']} embedding edit", ylabel="Next-token logit")
     response.legend(frameon=False)
-    for i, (method, color) in enumerate((("fla", "#727e8a"), ("hand", "#bd7444"), ("ttir", "#117b6d"))):
-        samples = [float(r["ms"]) for r in times if r["dispatch"] == "graph" and r["method"] == method]
-        duration = median(samples)
-        runtime.bar(i, duration, color=color, width=.6)
-        runtime.text(i, duration * 1.025, f"{duration:.2f}", ha="center")
-    runtime.set_xticks([0, 1, 2], ["FLA chunk", "Handwritten\nrecurrence", "Triton AD"])
-    runtime.set_title("Primal + 248,320 logit derivatives")
-    runtime.set_ylabel("CUDA graph time (ms)")
-    runtime.set_ylim(0, runtime.get_ylim()[1] * 1.08)
-    for panel in (response, runtime):
-        panel.spines[["top", "right"]].set_visible(False)
+
+    times = load(args.results, "timings.csv")
+    dispatch = "graph" if any(r["dispatch"] == "graph" for r in times) else "eager"
+    names = {"fla": "FLA chunk", "hand": "Handwritten\nrecurrence", "ttir": "Triton AD", "native": "PyTorch"}
+    for method in dict.fromkeys(r["method"] for r in times):
+        samples = [float(r["ms"]) for r in times if r["method"] == method and r["dispatch"] == dispatch]
+        bars = runtime.bar(names.get(method, method), median(samples), width=.6)
+        runtime.bar_label(bars, fmt="%.2f")
+    runtime.set(title="Primal + 248,320 logit derivatives", ylabel=f"Time per {dispatch} call (ms)")
     fig.savefig(args.output, dpi=160)
 
 

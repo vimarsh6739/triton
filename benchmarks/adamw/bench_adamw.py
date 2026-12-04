@@ -11,15 +11,7 @@ import torch
 import triton
 from triton.experimental import Const, Duplicated, autodiff, fwddiff
 
-from adamw import step, step_jvp, step_vjp
-
-
-def reference(p, g, m, v):
-    m1 = torch.lerp(g, m, 0.9)
-    v1 = v * 0.999 + g.square() * 0.001
-    denom = (v1 / (1 - 0.999**32)).sqrt() + 1e-8
-    p1 = p * (1 - 3e-3 * 1e-2) - 3e-3 * (m1 / (1 - 0.9**32)) / denom
-    return p1, m1, v1
+from adamw import step, step_jvp, step_vjp, torch_step
 
 
 def check(actual, expected):
@@ -68,8 +60,8 @@ def run_size(n, opts, writer):
     initial_grads = tuple(torch.randn_like(p) for _ in inputs)
 
     ref_inputs = tuple(x.double() for x in inputs)
-    ref_y, ref_jvp = torch.func.jvp(reference, ref_inputs, tuple(x.double() for x in tangents))
-    _, pullback = torch.func.vjp(reference, *ref_inputs)
+    ref_y, ref_jvp = torch.func.jvp(torch_step, ref_inputs, tuple(x.double() for x in tangents))
+    _, pullback = torch.func.vjp(torch_step, *ref_inputs)
     ref_vjp = tuple(d + initial for d, initial in zip(pullback(tuple(s.double() for s in seeds)), initial_grads))
     zero_shadows = tuple(torch.zeros_like(p) for _ in outputs)
 

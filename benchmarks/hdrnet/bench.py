@@ -104,7 +104,7 @@ def run_case(args, methods, height, width, seed_id, samples, errors):
 
 
 def get_methods(names):
-    modules = {"ttir": "triton_ad", "fused_cuda": "cuda_fused", "warp_cuda": "cuda_warp"}
+    modules = {"ttir": "triton_ad", "warp_cuda": "cuda_warp"}
     result = {}
     for name in names:
         if name == "torch":
@@ -153,8 +153,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path)
     parser.add_argument("out", type=Path)
-    parser.add_argument("--methods", nargs="+", choices=["torch", "compiled", "cuda", "cuda_strict", "cuda_rgb", "fused_cuda", "warp_cuda", "ttir"],
-                        default=["torch", "compiled", "cuda_strict", "fused_cuda", "warp_cuda", "ttir"])
+    parser.add_argument("--methods", nargs="+", choices=["torch", "compiled", "cuda", "warp_cuda", "ttir"],
+                        default=["torch", "compiled", "warp_cuda", "ttir"])
     parser.add_argument("--sizes", nargs="+", default=["1024x1024", "2048x2048"])
     parser.add_argument("--grid", nargs=3, type=int, default=[16, 16, 8], metavar=("GH", "GW", "DEPTH"))
     parser.add_argument("--batch", type=int, default=1)

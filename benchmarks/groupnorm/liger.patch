@@ -1,0 +1,29 @@
+--- a/benchmark/scripts/benchmark_group_norm.py
++++ b/benchmark/scripts/benchmark_group_norm.py
+@@ -10,6 +10,7 @@
+ from utils import parse_benchmark_script_args
+ from utils import run_benchmarks
+
++from triton_ad import ADGroupNorm
+ from liger_kernel.transformers.group_norm import LigerGroupNorm
+ from liger_kernel.utils import infer_device
+
+@@ -38,6 +39,9 @@
+         layer = LigerGroupNorm(num_channels=num_channels, num_groups=num_groups, eps=cfg["eps"]).to(
+             device=device, dtype=dtype
+         )
++    elif input.kernel_provider in ("triton-ad", "triton-ad-value"):
++        layer = ADGroupNorm(num_channels=num_channels, num_groups=num_groups, eps=cfg["eps"],
++                            value_vjp=input.kernel_provider == "triton-ad-value").to(device=device, dtype=dtype)
+     elif input.kernel_provider == "torch":
+         layer = torch.nn.GroupNorm(num_groups=num_groups, num_channels=num_channels, eps=cfg["eps"]).to(
+             device=device, dtype=dtype
+@@ -85,7 +89,7 @@
+             overwrite=args.overwrite,
+         )
+
+-    common_configs["kernel_providers"] = ["liger", "torch"]
++    common_configs["kernel_providers"] = ["liger", "torch", "triton-ad", "triton-ad-value"]
+
+     run_benchmarks(
+         bench_test_fn=build_speed_bench_fn(setup_group_norm),

@@ -11,7 +11,7 @@ import torch.nn.functional as F
 import triton
 from triton.experimental import Const, Duplicated, autodiff
 
-from adamw import step
+from adamw import step, torch_step
 
 
 def validation_hypergradient(x, labels, seed):
@@ -67,10 +67,7 @@ def validation_hypergradient(x, labels, seed):
             return torch.dot(losses, w) / len(w)
 
         grad = torch.func.grad(train_loss)(p64)
-        mt = torch.lerp(grad, m64, 0.9)
-        vt = v64 * 0.999 + grad.square() * 0.001
-        direction = mt / (1 - 0.9**32) / ((vt / (1 - 0.999**32)).sqrt() + 1e-8)
-        updated = p64 * (1 - 3e-3 * 1e-2) - 3e-3 * direction
+        updated, _, _ = torch_step(p64, grad, m64, v64)
         return F.cross_entropy(xv64 @ updated, yv)
 
     w64 = weights.double()

@@ -1,10 +1,11 @@
 """Offline compile of FLA's unmodified gated RMSNorm for Qwen-shaped LoRA steps."""
 
+import argparse
 import ast
 import hashlib
+import os
 import sys
 import types
-from contextlib import nullcontext
 from pathlib import Path
 
 import torch
@@ -14,6 +15,8 @@ from triton.backends.compiler import GPUTarget
 from triton.compiler import ASTSource, make_backend
 from triton.experimental.autodiff import _autodiff_pipeline, _DiffSpec, _enzyme_version
 from triton.runtime.jit import MockTensor, create_function_from_signature
+
+from writeback import produce_gradients
 
 
 def kernel_from_upstream(path):
@@ -35,38 +38,36 @@ def kernel_from_upstream(path):
     return getattr(mod, name)
 
 
-def build(kernel, active, output, tile=16, warps=4):
+def frozen_vjp(kernel):
     target = GPUTarget('cuda', 120, 32)
     backend = make_backend(target)
     bf16 = MockTensor(torch.bfloat16)
     fp32 = MockTensor(torch.float32)
-    config = dict(D=128, BT=tile, BD=128, NB=1, ACTIVATION='silu', IS_RMS_NORM=True,
+    config = dict(D=128, BT=16, BD=128, NB=1, ACTIVATION='silu', IS_RMS_NORM=True,
                   STORE_RESIDUAL_OUT=False, HAS_RESIDUAL=False, HAS_WEIGHT=True, HAS_BIAS=False)
-    options = dict(num_warps=warps)
+    options = dict(num_warps=4)
     args = (bf16, bf16, bf16, bf16, None, None, None, None, fp32, 1.e-6, 4096)
     bind = create_function_from_signature(kernel.signature, kernel.params, backend)
     bound, specialization, raw_options = bind(*args, **config, **options)
     _, signature, constants, attrs = kernel._pack_args(backend, {**config, **options}, bound, specialization, raw_options)
     src = ASTSource(kernel, signature, constants, attrs)
-    ctx = nullcontext()
-    if active:
-        acts = tuple('enzyme_dup' if name in active else 'enzyme_const' for name in kernel.arg_names)
-        runtime = tuple(name for name, ty in signature.items() if ty != 'constexpr')
-        spec = _DiffSpec('ReverseModeCombined', tuple(kernel.arg_names), acts, runtime, _enzyme_version(), None, True)
-        ctx = _autodiff_pipeline(spec)
-    with ctx:
-        result = triton.compile(src, target=target, options=options)
-    for extension in ('ttir', 'ptx', 'cubin'):
-        content = result.asm[extension]
-        out = output.with_suffix('.' + extension)
-        out.write_bytes(content if isinstance(content, bytes) else content.encode())
-    ir = result.asm['ttir']
-    print(f'{output.name}: {len(result.asm["cubin"])} bytes, {ir.count("tt.atomic_rmw")} static adjoint atomics', flush=True)
+    acts = tuple('enzyme_dup' if name in {'x', 'g', 'y'} else 'enzyme_const' for name in kernel.arg_names)
+    runtime = tuple(name for name, ty in signature.items() if ty != 'constexpr')
+    spec = _DiffSpec('ReverseModeCombined', tuple(kernel.arg_names), acts, runtime, _enzyme_version(), None, False)
+    with _autodiff_pipeline(spec):
+        return triton.compile(src, target=target, options=options).asm['ttir']
 
 
 if __name__ == '__main__':
-    kernel = kernel_from_upstream(Path(sys.argv[1]).resolve())
-    out = Path(sys.argv[2])
-    out.mkdir(parents=True, exist_ok=True)
-    for name, active in [('forward', {}), ('frozen', {'x', 'g', 'y'}), ('trainable', {'x', 'g', 'y', 'w'})]:
-        build(kernel, active, out / name)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('source', type=Path, help="FLA's fused_norm_gate.py")
+    parser.add_argument('output', type=Path, help='generated frozen-scale kernel (.ttir)')
+    parser.add_argument('--opt', default=os.getenv('ENZYME_OPT', 'enzymexlamlir-opt'))
+    args = parser.parse_args()
+    if args.output.suffix != '.ttir':
+        parser.error('output must end in .ttir')
+    generated = frozen_vjp(kernel_from_upstream(args.source.resolve()))
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(produce_gradients(generated, args.opt))
+    compiled = triton.compile(str(args.output), target=GPUTarget('cuda', 120, 32), options=dict(num_warps=4))
+    print(f"Generated {args.output}, SM120 cubin {len(compiled.asm['cubin'])} bytes")

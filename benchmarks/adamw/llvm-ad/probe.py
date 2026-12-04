@@ -12,7 +12,7 @@ def main():
     parser.add_argument("--plugin", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     root = Path(__file__).parent
-    parser.add_argument("--primal", type=Path, default=root / "adamw.ll",
+    parser.add_argument("--primal", type=Path, required=True,
                         help="use the .ll emitted by bench_adamw.py --ir-dir")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)

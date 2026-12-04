@@ -1,5 +1,0 @@
-source,target,backend,run,logits_relative,jvp_relative,jvp_cosine,validated
-France,Japan,inductor,1,0.8733235201686139,491.6316027602399,-0.11950602002260333,False
-France,Japan,inductor,2,0.8499965845574319,2469.317688730511,0.01799563480967396,False
-France,Japan,eager,1,0.0,0.0,0.9999999999999298,True
-France,Japan,aot_eager,1,0.0,0.0,0.9999999999999298,True

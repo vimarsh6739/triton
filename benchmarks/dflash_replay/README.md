@@ -1,12 +1,5 @@
-# A two-key draft attention update
+# Two-key draft attention
 
-`serve` implements attention for a single query and two fixed key/value pairs. The first example runs the same attention in PyTorch to obtain a query gradient, then checks that differentiating `serve` gives the same result. The second example registers the generated backward with PyTorch so calling `loss.backward()` differentiates the serving operation. [Serving and replay](dflash_replay.py) · [Registered backward](dflash_registered_backward.py)
+Run `python benchmarks/dflash_replay/dflash_replay.py` with CUDA PyTorch, Triton AD and Enzyme-JAX. One scalar query attends to two fixed keys and values. The example registers the generated query VJP as the gradient of the serving operation, compares `loss.backward()` with a PyTorch replay and makes one update toward the verifier's prediction. The expected gradient is −0.8.
 
-Run these from the repository root with CUDA PyTorch, the reverse-enabled Triton frontend and Enzyme-JAX built with Triton support.
-
-```sh
-python benchmarks/dflash_replay/dflash_replay.py
-python benchmarks/dflash_replay/dflash_registered_backward.py
-```
-
-Both examples check a query gradient of −0.8. For the batched performance comparison and the real upstream windowed kernel, see the [batched VJP](../dflash_vjp/README.md) and [windowed VJP](../dflash_window_vjp/README.md).
+[Batch and schedule benchmark](../dflash_vjp/README.md) · [Upstream DFlash window kernel](../dflash_window_vjp/README.md)

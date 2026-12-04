@@ -9,29 +9,22 @@ from pathlib import Path
 
 import torch
 import triton
-from triton.experimental import Duplicated
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gated_delta_jvp"))
 from benchmark import device_bench, fp64_oracle, make_inputs, relative_error
-from kernels import generated, hand_jvp, recurrence
+from kernels import recurrence, recurrent_jvp
 
 
 def run(inputs, directions, *, mode, tile, warps):
+    if mode != "primal":
+        return recurrent_jvp(inputs, directions, hand=mode == "hand", tile=tile, warps=warps)
     q = inputs[0]
-    b, t, h, k = q.shape
-    o = torch.empty_like(q)
-    grid = (b * h * triton.cdiv(k, tile),)
-    options = dict(T=t, H=h, WIDTH=k, TILE=tile, SCALE=k**-0.5, num_warps=warps, num_stages=3)
-    if mode == "primal":
-        recurrence[grid](*inputs, o, **options)
-        return (o,)
-    do = torch.empty_like(o)
-    pairs = [*zip(inputs, (x[0] for x in directions)), (o, do)]
-    if mode == "ad":
-        generated[grid](*(Duplicated(x, dx) for x, dx in pairs), **options)
-    else:
-        hand_jvp[grid](*(v for pair in pairs for v in pair), **options)
-    return o, do.unsqueeze(0)
+    batch, length, heads, width = q.shape
+    value = torch.empty_like(q)
+    grid = (batch * heads * triton.cdiv(width, tile),)
+    recurrence[grid](*inputs, value, length, heads, width, tile, width**-0.5,
+                     num_warps=warps, num_stages=3)
+    return (value,)
 
 
 def measure(modes, configs, inputs, directions, rounds, writer, phase):

@@ -258,7 +258,7 @@ def run(args):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("case", choices=("tutorial", "tutorial-static", "tutorial-pre-ad", "tutorial-query-blocks",
+    p.add_argument("case", nargs="?", default="tutorial-query-blocks", choices=("tutorial", "tutorial-static", "tutorial-pre-ad", "tutorial-query-blocks",
                                    "tile", "stream-rolled", "stream-unrolled", "stream-pre-ad", "stream-post-ad"))
     p.add_argument("--n", type=int, default=128)
     p.add_argument("--dim", type=int, default=64)

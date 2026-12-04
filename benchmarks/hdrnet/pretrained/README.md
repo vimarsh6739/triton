@@ -14,20 +14,3 @@ python3.12 -m venv /tmp/hdrnet-tf
 /tmp/hdrnet-tf/bin/pip install tensorflow-cpu==2.19.1 numpy==2.1.3 pillow==13.0.0
 TF_ENABLE_ONEDNN_OPTS=0 /tmp/hdrnet-tf/bin/python extract.py /tmp/hdrnet-checkpoint/pretrained_models/local_laplacian/normal_1024 /tmp/hdrnet-input.png /tmp/hdrnet-trained
 ```
-
-Each NPZ contains a FP32 `grid` of shape `(1,16,16,8,3,4)` and a FP32 `guide` of shape `(1,H,W)`. The two runs produced the following file hashes.
-
-| File | SHA-256 |
-| --- | --- |
-| 1024.npz | `c47839fe95a06601cba5b79b1f1848675893a4a5368cf76bdea92d3bd06af75b` |
-| 2048.npz | `171855d3284f7921b86b1b770ca5a227c6a43c8291c8b1535e347baf48222f40` |
-
-## Three exact guide bin centers
-
-Three pixels of the 2,048 × 2,048 learned guide are exactly 0.3125, a depth bin center. The neighboring bin’s smoothed distance is √(1 + 10⁻⁸). In FP32 this rounds to one, so an inclusive clamp passes a gradient for that zero-weight neighbor. In FP64 its distance is greater than one, giving zero gradient. A strict positive-part derivative returns zero at all three pixels on both precisions. The complete precision comparison uses every pixel. [Per-pixel values](knots.csv)
-
-With the PyTorch benchmark environment active, run the direct eight-corner probe for the archived output cotangent.
-
-```sh
-python knots.py /tmp/hdrnet-input.png /tmp/hdrnet-trained/2048.npz --seed 51
-```

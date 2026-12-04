@@ -63,11 +63,10 @@ def name_callee(module, helper, name):
 
 
 @functools.lru_cache(None)
-def value_kernel(dtype, groups, k, h, eps, device):
-    from groupnorm_pullback import group_primal
+def value_kernel(group_primal, dtype, groups, k, h, eps, device):
 
     target = driver.active.get_current_target()
-    ptr = {torch.float32: "*fp32", torch.bfloat16: "*bf16"}[dtype]
+    ptr = {torch.float32: "*fp32", torch.bfloat16: "*bf16", torch.float16: "*fp16"}[dtype]
     shape = dict(GROUPS=groups, K=k, H=h, CK=triton.next_power_of_2(k), SH=triton.next_power_of_2(h))
     forward = lower(group_primal, ptr, dict(**shape, EPS=eps), target)
     wrapper = lower(value_entry, ptr, shape, target)

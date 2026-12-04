@@ -1,0 +1,34 @@
+# Triton AD benchmarks
+
+## Artifact evaluation
+
+Start in `benchmarks/` with a CUDA GPU, CUDA PyTorch, the Triton AD frontend and its Triton-enabled Enzyme-JAX extension. The [frontend source](https://github.com/vimarsh6739/triton/tree/03bead828c7dbf4c6b478449eb27fcab6c8bc352) and [extension build instructions](https://github.com/vimarsh6739/Enzyme-JAX/tree/16fbcf7708393502d86a72c851e047c11554b303#building-from-source) are pinned for reference.
+
+```sh
+run=$(mktemp -d)
+git rev-parse HEAD > "$run/revision.txt"
+python -m torch.utils.collect_env > "$run/environment.txt"
+python saxpy/saxpy.py > "$run/saxpy.ttir" &&
+  python saxpy/saxpy.py --steps 3 > "$run/saxpy-time.ttir" &&
+  echo "Both gradient checks passed. Outputs in $run"
+```
+
+Both [SAXPY runs](saxpy/) check the primal, the gradient with respect to `y`, and consumption of the output seed. The expected gradient is the seed for straight SAXPY and 15 times the seed after three loop iterations. These checks need no dataset or checkpoint.
+
+For a standard AD evaluation, run [GradBench LogSumExp](gradbench_lse/). Its validator checks the primal and gradient against C++ over ten sizes and saves a JSON-lines transcript. For a full model, run the [RoPE-ViT training step](mixed_rope/) and compare the logits and all 176 parameter gradients on the released checkpoint. Keep the transcript or model CSVs alongside the revision and environment for each evaluation.
+
+## Workloads
+
+Each folder lists its inputs, run commands, upstream revision and any additional compiler passes it uses.
+
+| Workload | What to run |
+| --- | --- |
+| Language models | [Qwen3.5 next-token JVP](qwen_gdn_sensitivity/) and [LoRA training with a frozen gate scale](qwen_frozen_gate/). The gate VJP passes, but the whole optimizer update exceeds the benchmark’s error threshold. |
+| Vision and audio | [RoPE-ViT training step](mixed_rope/), [iMeanFlow velocity JVP](meanflow_rope/), [HDRNet low-light training](hdrnet/training/) and [Whisper word alignment](whisper_alignment/) |
+| Inverse problems and optimization | [M87 closure-phase fit](m87/), [two-depth hologram](hologram/), [MovieLens factorization](movielens/) and [AdamW validation hypergradient](adamw/) |
+| Attention | [PyTorch FlexAttention JVP](flex_attention_jvp/), [Triton tutorial Q/K/V backward](attention/) and [EAGLE-3 split-merge backward](eagle3/) |
+| Speculative decode controls | [Two-key teaching example](dflash_replay/), [batched query VJP](dflash_vjp/) and [actual DFlash window kernel](dflash_window_vjp/). The window kernel compiles forward. Its reverse still needs loop-tape lowering. |
+| Recurrent layers and normalization | [FLA Gated DeltaNet JVP](gated_delta_jvp/), [tile selection](gated_delta_schedule/), [FLA Q/K normalization](fla_norm/), [Liger SwiGLU](liger_swiglu/) and [Liger GroupNorm](groupnorm/) |
+| AD comparisons | [GradBench LogSumExp](gradbench_lse/), [softmax scheduling and numerical error](ttir_study/) and [source size versus runtime](code_comparison/) |
+
+Generate measurements locally and pass those files to the plotting scripts. The [FiveK input manifest](hdrnet/training/fivek/sources.csv) lists dataset splits and file checksums.

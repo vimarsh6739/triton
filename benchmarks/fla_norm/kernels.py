@@ -5,6 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import torch
 import triton
 import triton.language as tl
 from fla.modules.norm.l2norm import l2norm_bwd_kernel, l2norm_fwd_kernel
@@ -24,6 +25,18 @@ fla_backward = l2norm_bwd_kernel.fn
 def paired_forward(q, k, yq, yk, rq, rk, eps, T, D: tl.constexpr, BD: tl.constexpr, BT: tl.constexpr):
     query = tl.program_id(1) == 0
     fla_forward(tl.where(query, q, k), tl.where(query, yq, yk), tl.where(query, rq, rk), eps, T, D, BD, BT)
+
+
+def normalize_pair(q, k, eps, bt, warps):
+    """Run the original FLA block forward across the Q and K grids."""
+    width = q.shape[-1]
+    rows = q.numel() // width
+    yq, yk = torch.empty_like(q), torch.empty_like(k)
+    rq = torch.empty(q.shape[:-1], device=q.device, dtype=torch.float32)
+    rk = torch.empty_like(rq)
+    paired_forward[(triton.cdiv(rows, bt), 2)](
+        q, k, yq, yk, rq, rk, eps, rows, width, triton.next_power_of_2(width), bt, num_warps=warps)
+    return (yq, yk), (rq, rk)
 
 
 @triton.jit

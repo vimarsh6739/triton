@@ -1,14 +1,9 @@
 """Emit a VJP returning fresh dx and dg for FLA's contiguous Qwen gated norm."""
 
-import argparse
-import os
 import subprocess
-from pathlib import Path
 
-import triton
 from jaxlib.mlir import ir
 from jaxlib.triton import dialect as tt
-from triton.backends.compiler import GPUTarget
 
 
 def operand_path(value, args):
@@ -64,16 +59,3 @@ def produce_gradients(source, optimizer):
         barrier.erase()
         mod.operation.verify()
         return opt(mod.operation.get_asm(print_generic_op_form=True), '--canonicalize', '--cse', '--strip-debuginfo')
-
-
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('input', type=Path)
-    parser.add_argument('output', type=Path)
-    parser.add_argument('--opt', default=os.getenv('ENZYME_OPT', 'enzymexlamlir-opt'))
-    parser.add_argument('--warps', type=int, default=4)
-    args = parser.parse_args()
-    optimized = produce_gradients(args.input.read_text(), args.opt)
-    args.output.write_text(optimized)
-    result = triton.compile(str(args.output), target=GPUTarget('cuda', 120, 32), options=dict(num_warps=args.warps))
-    print(f'{len(result.asm["cubin"])} cubin bytes, {optimized.count("tt.store ")} stores, {optimized.count("tt.atomic_rmw")} atomics')
