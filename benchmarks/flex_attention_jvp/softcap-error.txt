@@ -1,0 +1,1 @@
+loc("-":83:13): error: could not compute the adjoint for this operation %103 = "tt.extern_elementwise"(%102) <{libname = "", libpath = "", pure = true, symbol = "__nv_tanhf"}> : (tensor<64x32xf32>) -> tensor<64x32xf32>
